@@ -6,7 +6,7 @@
 
 | Topic | Phase | Updated | Backlog |
 |---|---|---|---|
-| [canvas-camera](phases/2026-10-15-canvas-camera/index.md) | brainstorm | 2026-10-15 |  |
+| [canvas-camera](phases/2026-10-15-canvas-camera/index.md) | prep | 2026-10-18 |  |
 
 ## Backlog
 
@@ -20,6 +20,7 @@ _Empty._
 
 ## Recent activity
 
+- 2026-10-18 — Arc canvas-camera: prep entered, skeleton and 32 spec tests in client/src
 - 2026-10-15 — Arc canvas-camera: brainstorm entered
 - 2026-10-15 — Arc canvas-camera started (#6), in ideate
 - 2026-10-15 — ADR 0003 accepted: Run the sync server on Node with ws
