@@ -17,16 +17,16 @@ export const LINE_HEIGHT_PX = 16;
 
 /** Read and write access to the current camera. `set` also schedules a redraw. */
 export type CameraStore = {
-  get(): Camera;
-  set(next: Camera): void;
+    get(): Camera;
+    set(next: Camera): void;
 };
 
 /** The parts of a WheelEvent the helpers need: plain data, so tests don't need a browser. */
 export type WheelDelta = {
-  readonly deltaX: number;
-  readonly deltaY: number;
-  /** 0 = pixels, 1 = lines, 2 = pages (WheelEvent.DOM_DELTA_*). */
-  readonly deltaMode: number;
+    readonly deltaX: number;
+    readonly deltaY: number;
+    /** 0 = pixels, 1 = lines, 2 = pages (WheelEvent.DOM_DELTA_*). */
+    readonly deltaMode: number;
 };
 
 /**
@@ -36,7 +36,7 @@ export type WheelDelta = {
  * LINE_HEIGHT_PX, and pages by `pageHeightPx` (the canvas height).
  */
 export function normalizeWheelDelta(delta: WheelDelta, pageHeightPx: number): { x: number; y: number } {
-  return todo("normalizeWheelDelta");
+    return todo("normalizeWheelDelta");
 }
 
 /**
@@ -48,7 +48,7 @@ export function normalizeWheelDelta(delta: WheelDelta, pageHeightPx: number): { 
  * Pick a sensitivity that feels right with both a mouse and a trackpad.
  */
 export function wheelZoomFactor(deltaYPx: number): number {
-  return todo("wheelZoomFactor");
+    return todo("wheelZoomFactor");
 }
 
 /**
@@ -58,7 +58,7 @@ export function wheelZoomFactor(deltaYPx: number): number {
  * Space is held; otherwise no. The left button on its own stays free for tools.
  */
 export function startsPan(button: number, spaceHeld: boolean): boolean {
-  return todo("startsPan");
+    return todo("startsPan");
 }
 
 /**
@@ -76,5 +76,5 @@ export function startsPan(button: number, spaceHeld: boolean): boolean {
  * - cursor feedback: "grab" while Space is held, "grabbing" during a pan.
  */
 export function attachInput(canvas: HTMLCanvasElement, camera: CameraStore): () => void {
-  return todo("attachInput");
+    return todo("attachInput");
 }

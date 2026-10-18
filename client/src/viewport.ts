@@ -8,18 +8,18 @@
 import { todo } from "./todo.ts";
 
 export type Viewport = {
-  /** Canvas size in CSS pixels: the size of screen space. */
-  readonly cssWidth: number;
-  readonly cssHeight: number;
-  /** Device pixels per CSS pixel (window.devicePixelRatio, e.g. 1, 1.25, 2). */
-  readonly pixelRatio: number;
+    /** Canvas size in CSS pixels: the size of screen space. */
+    readonly cssWidth: number;
+    readonly cssHeight: number;
+    /** Device pixels per CSS pixel (window.devicePixelRatio, e.g. 1, 1.25, 2). */
+    readonly pixelRatio: number;
 };
 
 export type ViewportHandle = {
-  /** The current size. Always up to date, so it's cheap to call every frame. */
-  get(): Viewport;
-  /** Stop observing. */
-  dispose(): void;
+    /** The current size. Always up to date, so it's cheap to call every frame. */
+    get(): Viewport;
+    /** Stop observing. */
+    dispose(): void;
 };
 
 /**
@@ -37,5 +37,5 @@ export type ViewportHandle = {
  *   re-create the query after each change (MDN devicePixelRatio example).
  */
 export function createViewport(canvas: HTMLCanvasElement, onChange: () => void): ViewportHandle {
-  return todo("createViewport");
+    return todo("createViewport");
 }

@@ -14,17 +14,17 @@
 import { todo } from "./todo.ts";
 
 export type Point = {
-  readonly x: number;
-  readonly y: number;
+    readonly x: number;
+    readonly y: number;
 };
 
 export type Camera = {
-  /** World x at the canvas's top-left corner. */
-  readonly x: number;
-  /** World y at the canvas's top-left corner. */
-  readonly y: number;
-  /** Screen pixels per world unit. 1 = 100%, 2 = 200%. */
-  readonly zoom: number;
+    /** World x at the canvas's top-left corner. */
+    readonly x: number;
+    /** World y at the canvas's top-left corner. */
+    readonly y: number;
+    /** Screen pixels per world unit. 1 = 100%, 2 = 200%. */
+    readonly zoom: number;
 };
 
 export const MIN_ZOOM = 0.1;
@@ -37,7 +37,7 @@ export const MAX_ZOOM = 10;
  * Moving one screen pixel right moves 1 / zoom world units right.
  */
 export function screenToWorld(camera: Camera, screen: Point): Point {
-  return todo("screenToWorld");
+    return todo("screenToWorld");
 }
 
 /**
@@ -46,7 +46,7 @@ export function screenToWorld(camera: Camera, screen: Point): Point {
  * TODO(you): the exact inverse of screenToWorld.
  */
 export function worldToScreen(camera: Camera, world: Point): Point {
-  return todo("worldToScreen");
+    return todo("worldToScreen");
 }
 
 /**
@@ -55,7 +55,7 @@ export function worldToScreen(camera: Camera, world: Point): Point {
  * TODO(you)
  */
 export function clampZoom(zoom: number): number {
-  return todo("clampZoom");
+    return todo("clampZoom");
 }
 
 /**
@@ -66,7 +66,7 @@ export function clampZoom(zoom: number): number {
  * with units: the delta is in screen pixels, the camera position is in world units.
  */
 export function panBy(camera: Camera, screenDelta: Point): Camera {
-  return todo("panBy");
+    return todo("panBy");
 }
 
 /**
@@ -78,5 +78,5 @@ export function panBy(camera: Camera, screenDelta: Point): Camera {
  * changing only the zoom isn't enough.
  */
 export function zoomAt(camera: Camera, anchor: Point, factor: number): Camera {
-  return todo("zoomAt");
+    return todo("zoomAt");
 }

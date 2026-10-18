@@ -19,14 +19,14 @@ export const MIN_GRID_SPACING_PX = 8;
  * world coordinates. Not the shape model, which comes in the shapes arc.
  */
 export const TEST_RECTS: readonly { x: number; y: number; w: number; h: number; color: string }[] = [
-  { x: 100, y: 100, w: 200, h: 120, color: "#4f7cff" },
-  { x: 380, y: 160, w: 120, h: 120, color: "#ff8a4f" },
-  { x: 160, y: 300, w: 260, h: 60, color: "#3fbf7f" },
+    { x: 100, y: 100, w: 200, h: 120, color: "#4f7cff" },
+    { x: 380, y: 160, w: 120, h: 120, color: "#ff8a4f" },
+    { x: 160, y: 300, w: 260, h: 60, color: "#3fbf7f" },
 ];
 
 export type FrameScheduler = {
-  /** Ask for a redraw. Any number of calls before the next frame produce one draw. */
-  invalidate(): void;
+    /** Ask for a redraw. Any number of calls before the next frame produce one draw. */
+    invalidate(): void;
 };
 
 /**
@@ -38,10 +38,10 @@ export type FrameScheduler = {
  * frames by hand; the browser passes requestAnimationFrame.
  */
 export function createFrameScheduler(
-  draw: () => void,
-  requestFrame: (callback: () => void) => void = (callback) => requestAnimationFrame(callback),
+    draw: () => void,
+    requestFrame: (callback: () => void) => void = (callback) => requestAnimationFrame(callback),
 ): FrameScheduler {
-  return todo("createFrameScheduler");
+    return todo("createFrameScheduler");
 }
 
 /**
@@ -52,7 +52,7 @@ export function createFrameScheduler(
  * choice). Spacing must never shrink as you zoom out.
  */
 export function gridStep(zoom: number): number {
-  return todo("gridStep");
+    return todo("gridStep");
 }
 
 /**
@@ -66,5 +66,5 @@ export function gridStep(zoom: number): number {
  * 4. Apply the camera transform (world → screen) and draw TEST_RECTS in world coordinates.
  */
 export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera: Camera): void {
-  todo("render");
+    todo("render");
 }

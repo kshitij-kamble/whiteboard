@@ -20,9 +20,9 @@ const viewport = createViewport(canvas, () => frames.invalidate());
 frames.invalidate();
 
 attachInput(canvas, {
-  get: () => camera,
-  set: (next) => {
-    camera = next;
-    frames.invalidate();
-  },
+    get: () => camera,
+    set: (next) => {
+        camera = next;
+        frames.invalidate();
+    },
 });
