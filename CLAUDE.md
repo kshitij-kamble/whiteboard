@@ -18,7 +18,19 @@ It's regenerated automatically; never hand-edit it.
 
 ## Commands
 
-_To be filled in once the stack is chosen (install, dev server, test, lint, typecheck, build)._
+| Command | Does |
+|---|---|
+| `npm install` | Install dependencies |
+| `npm run dev` | Vite dev server for `client/` at `localhost:5173` |
+| `npm test` | Vitest in watch mode |
+| `npm run test:run` | Run all tests once |
+| `npm run typecheck` | `tsc` (Vite never type-checks; this is the only type check) |
+| `npm run build` | Type check, then production build into `dist/` |
+| `npm run preview` | Serve the built `dist/` |
+
+- Imports always include the `.ts` extension (Node's type stripping requires it).
+- `vite.config.ts` sets `test.root: "."`, because Vitest otherwise inherits
+  Vite's `root: "client"` and silently skips tests in `shared/` and `server/`.
 
 ## Workflow
 
