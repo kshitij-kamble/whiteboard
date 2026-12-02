@@ -37,3 +37,9 @@ _Discoveries, reversals of prep (with the reason), and anything skipped with
   middle-button pan; middle-button autoscroll is blocked on `mousedown` as well
   as `pointerdown`. Not yet checked by a person: real trackpad pinch,
   middle-button drag, Firefox, moving to another monitor.
+- 2026-12-02: For success criterion 8, Claude made a "Pointer to Pixel"
+  explainer (https://claude.ai/artifact/Q9x4FhZDoxLQbnzSTxnKuQ): a live
+  mini-board, a device-pixel magnifier, the transform order, the viewport and
+  input wiring, and eight self-check questions. Finding: at a 1.25 pixel ratio
+  the half-pixel grid lines are slightly soft. Snapping in device pixels would
+  fix it; candidate for /backlog.

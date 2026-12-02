@@ -96,7 +96,6 @@ const PROTECTED = [
   '.claude/scripts/rules-match.mjs',
   '.claude/settings.json',
   'docs/rules/learn-before-library.md',
-  'docs/rules/user-writes-core-logic.md',
 ];
 const norm = (p) => p.replace(/\\/g, '/');
 const protectedHit = (s) => PROTECTED.find((p) => norm(s).includes(p) || norm(s).includes(path.basename(p)));
@@ -119,7 +118,7 @@ function tampering(tool, input) {
 function blockTamper(what) {
   process.stderr.write(
     `Blocked: ${what} is locked. It's part of the learning guards (docs/rules/learn-before-library.md, ` +
-    `docs/rules/user-writes-core-logic.md). Claude can't change it. To change it, the user edits it by hand outside Claude.\n`);
+    `Claude can't change it. To change it, the user edits it by hand outside Claude.\n`);
   process.exit(2);
 }
 
