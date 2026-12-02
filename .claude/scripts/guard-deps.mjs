@@ -117,7 +117,7 @@ function tampering(tool, input) {
 
 function blockTamper(what) {
   process.stderr.write(
-    `Blocked: ${what} is locked. It's part of the learning guards (docs/rules/learn-before-library.md, ` +
+    `Blocked: ${what} is locked. It's part of the learning guard (docs/rules/learn-before-library.md). ` +
     `Claude can't change it. To change it, the user edits it by hand outside Claude.\n`);
   process.exit(2);
 }
