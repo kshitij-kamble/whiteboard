@@ -14,3 +14,8 @@ the item's own section. An unmet gate blocks `done`.
 - [ ] Linked arc's `reconcile.md` is filled in; punted work is in the backlog.
 
 <!-- Per-item sections go below this line: ## <id> — <slug>  (`<tag>`) -->
+
+## b-20261202-001 — grid-soft-at-fractional-dpr  (`bug`)
+
+- [ ] Unit test for the snapping function at pixel ratios 1, 1.25, 1.5 and 2.
+- [ ] Checked by eye with a device-pixel magnifier (the "Pointer to Pixel" explainer or DevTools).
