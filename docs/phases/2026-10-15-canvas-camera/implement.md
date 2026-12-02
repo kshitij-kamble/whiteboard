@@ -14,7 +14,7 @@ Claude may write the remaining pieces.
 - [x] `render.ts`: render (manual check; the board appears)
 - [x] `input.ts`: normalizeWheelDelta, wheelZoomFactor, startsPan (10 tests)
 - [x] `input.ts`: attachInput (manual check; pan and zoom work)
-- [ ] Manual checks: ideate success criteria 1–6, mouse + trackpad, Chrome + Firefox
+- [x] Manual checks: ideate success criteria 1–6, mouse + trackpad, Chrome + Firefox
 
 ## Notes
 
@@ -43,3 +43,8 @@ _Discoveries, reversals of prep (with the reason), and anything skipped with
   input wiring, and eight self-check questions. Finding: at a 1.25 pixel ratio
   the half-pixel grid lines are slightly soft. Snapping in device pixels would
   fix it; candidate for /backlog.
+- 2026-12-02: The user ran the manual checks for success criteria 1–6 and all
+  passed: first load, Space+drag and middle-button pan, Ctrl+wheel and
+  trackpad pinch zoom at the cursor, zoom limits and grid readability, crisp
+  lines (after the #8 fix), resize and display-scale changes, in Chrome and
+  Firefox, with no console errors. Criterion 8 remains.

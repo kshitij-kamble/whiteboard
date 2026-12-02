@@ -5,7 +5,9 @@
 //
 // Spec for the pure parts: render.test.ts.
 
-import type { Camera } from "./camera.ts";
+import { worldToScreen, type Camera } from "./camera.ts";
+import { drawShape, shapeBounds, type Bounds } from "./shapes.ts";
+import type { Shape, User } from "../../shared/protocol.ts";
 import type { Viewport } from "./viewport.ts";
 
 /** Smallest grid spacing at zoom ≥ 1, in world units. */
@@ -13,15 +15,18 @@ export const GRID_BASE_STEP = 20;
 /** Grid lines closer than this on screen get replaced by a coarser step. */
 export const MIN_GRID_SPACING_PX = 8;
 
-/**
- * Fixed rectangles so there's something to pan and zoom around. Plain data in
- * world coordinates. Not the shape model, which comes in the shapes arc.
- */
-export const TEST_RECTS: readonly { x: number; y: number; w: number; h: number; color: string }[] = [
-    { x: 100, y: 100, w: 200, h: 120, color: "#4f7cff" },
-    { x: 380, y: 160, w: 120, h: 120, color: "#ff8a4f" },
-    { x: 160, y: 300, w: 260, h: 60, color: "#3fbf7f" },
-];
+/** Everything a frame draws besides the grid. */
+export type Scene = {
+    /** In paint order. */
+    readonly shapes: readonly Shape[];
+    readonly selection: ReadonlySet<string>;
+    /** A shape to skip (text being edited in a textarea on top). */
+    readonly hidden: string | null;
+    readonly marquee: Bounds | null;
+    readonly cursors: Iterable<{ readonly user: User; readonly x: number; readonly y: number }>;
+};
+
+const SELECTION_COLOR = "#4f7cff";
 
 export type FrameScheduler = {
     /** Ask for a redraw. Any number of calls before the next frame produce one draw. */
@@ -94,7 +99,7 @@ const GRID_COLOR = "#e4e6eb";
  * The grid is drawn first, in device pixels, so its lines stay ~1 CSS px whatever the zoom
  * and always cover whole device pixels (snapGridLine).
  */
-export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera: Camera): void {
+export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera: Camera, scene: Scene): void {
     const { cssWidth, cssHeight, pixelRatio } = viewport;
 
     // 1. Clear the whole backing store, in device pixels.
@@ -111,10 +116,63 @@ export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera
     // 4. World content.
     ctx.scale(camera.zoom, camera.zoom);
     ctx.translate(-camera.x, -camera.y);
-    for (const rect of TEST_RECTS) {
-        ctx.fillStyle = rect.color;
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    // Only shapes that overlap the visible area: cheap culling for big boards.
+    const visible: Bounds = { x: camera.x, y: camera.y, w: cssWidth / camera.zoom, h: cssHeight / camera.zoom };
+    for (const shape of scene.shapes) {
+        if (shape.id === scene.hidden) continue;
+        const b = shapeBounds(shape);
+        const pad = shape.strokeWidth + 20;
+        if (b.x - pad > visible.x + visible.w || b.x + b.w + pad < visible.x) continue;
+        if (b.y - pad > visible.y + visible.h || b.y + b.h + pad < visible.y) continue;
+        drawShape(ctx, shape);
     }
+
+    // 5. Selection and marquee: 1 CSS px lines whatever the zoom.
+    ctx.lineWidth = 1 / camera.zoom;
+    ctx.strokeStyle = SELECTION_COLOR;
+    ctx.setLineDash([]);
+    const pad = 4 / camera.zoom;
+    for (const shape of scene.shapes) {
+        if (!scene.selection.has(shape.id) || shape.id === scene.hidden) continue;
+        const b = shapeBounds(shape);
+        const sw = shape.type === "text" ? 0 : shape.strokeWidth / 2;
+        ctx.strokeRect(b.x - sw - pad, b.y - sw - pad, b.w + 2 * (sw + pad), b.h + 2 * (sw + pad));
+    }
+    if (scene.marquee) {
+        const m = scene.marquee;
+        ctx.fillStyle = "rgba(79, 124, 255, 0.08)";
+        ctx.fillRect(m.x, m.y, m.w, m.h);
+        ctx.setLineDash([4 / camera.zoom, 3 / camera.zoom]);
+        ctx.strokeRect(m.x, m.y, m.w, m.h);
+        ctx.setLineDash([]);
+    }
+
+    // 6. Other people's cursors, in CSS pixels so they don't scale with zoom.
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    for (const c of scene.cursors) drawCursor(ctx, worldToScreen(camera, c), c.user);
+}
+
+function drawCursor(ctx: CanvasRenderingContext2D, at: { x: number; y: number }, user: User): void {
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.fillStyle = user.color;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 16);
+    ctx.lineTo(4.5, 12);
+    ctx.lineTo(11, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = `12px system-ui, sans-serif`;
+    ctx.textBaseline = "top";
+    const w = ctx.measureText(user.name).width;
+    ctx.fillRect(10, 16, w + 10, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(user.name, 15, 19);
+    ctx.restore();
 }
 
 /** Expects an identity transform: draws in device pixels, as filled rects rather than strokes. */
