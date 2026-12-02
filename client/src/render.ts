@@ -69,6 +69,21 @@ export function gridStep(zoom: number): number {
     return step;
 }
 
+/** A grid line in device pixels: whole-pixel start and width, so it is never blurred across two pixels. */
+export type DeviceLine = { start: number; width: number };
+
+/**
+ * Snap a grid line at `cssPos` (CSS pixels from the canvas edge) to the device-pixel grid.
+ *
+ * The width is about one CSS pixel, rounded to a whole number of device pixels (at least 1),
+ * and it's the same for every line, so lines don't flicker between widths while panning.
+ * Snapping in CSS pixels instead breaks at fractional ratios: at 1.25 a 1 CSS px line is
+ * 1.25 device px wide and lands across a pixel boundary (issue #8).
+ */
+export function snapGridLine(cssPos: number, pixelRatio: number): DeviceLine {
+    return { start: Math.round(cssPos * pixelRatio), width: Math.max(1, Math.round(pixelRatio)) };
+}
+
 const BACKGROUND = "#ffffff";
 const GRID_COLOR = "#e4e6eb";
 
@@ -76,7 +91,8 @@ const GRID_COLOR = "#e4e6eb";
  * Draw one frame.
  *
  * Transform order: device-pixel scale → camera → world content (brainstorm.md §5).
- * The grid is drawn in screen space, so its lines stay 1px whatever the zoom.
+ * The grid is drawn first, in device pixels, so its lines stay ~1 CSS px whatever the zoom
+ * and always cover whole device pixels (snapGridLine).
  */
 export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera: Camera): void {
     const { cssWidth, cssHeight, pixelRatio } = viewport;
@@ -86,11 +102,11 @@ export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera
     ctx.fillStyle = BACKGROUND;
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 
-    // 2. From here on, one unit is one CSS pixel.
-    ctx.scale(pixelRatio, pixelRatio);
+    // 2. Grid, visible range only, still in device pixels so every line is pixel-exact.
+    drawGrid(ctx, cssWidth, cssHeight, pixelRatio, camera);
 
-    // 3. Grid, visible range only.
-    drawGrid(ctx, cssWidth, cssHeight, camera);
+    // 3. From here on, one unit is one CSS pixel.
+    ctx.scale(pixelRatio, pixelRatio);
 
     // 4. World content.
     ctx.scale(camera.zoom, camera.zoom);
@@ -101,25 +117,27 @@ export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera
     }
 }
 
-function drawGrid(ctx: CanvasRenderingContext2D, cssWidth: number, cssHeight: number, camera: Camera): void {
+/** Expects an identity transform: draws in device pixels, as filled rects rather than strokes. */
+function drawGrid(
+    ctx: CanvasRenderingContext2D,
+    cssWidth: number,
+    cssHeight: number,
+    pixelRatio: number,
+    camera: Camera,
+): void {
     const step = gridStep(camera.zoom);
     const right = camera.x + cssWidth / camera.zoom;
     const bottom = camera.y + cssHeight / camera.zoom;
+    const { width: deviceWidth, height: deviceHeight } = ctx.canvas;
 
-    ctx.beginPath();
+    ctx.fillStyle = GRID_COLOR;
     // First line at or left of / above the visible edge, then every `step` world units.
-    // Round to a whole CSS pixel and add 0.5 so a 1px line covers one pixel column, not two half ones.
     for (let wx = Math.floor(camera.x / step) * step; wx <= right; wx += step) {
-        const sx = Math.round((wx - camera.x) * camera.zoom) + 0.5;
-        ctx.moveTo(sx, 0);
-        ctx.lineTo(sx, cssHeight);
+        const line = snapGridLine((wx - camera.x) * camera.zoom, pixelRatio);
+        ctx.fillRect(line.start, 0, line.width, deviceHeight);
     }
     for (let wy = Math.floor(camera.y / step) * step; wy <= bottom; wy += step) {
-        const sy = Math.round((wy - camera.y) * camera.zoom) + 0.5;
-        ctx.moveTo(0, sy);
-        ctx.lineTo(cssWidth, sy);
+        const line = snapGridLine((wy - camera.y) * camera.zoom, pixelRatio);
+        ctx.fillRect(0, line.start, deviceWidth, line.width);
     }
-    ctx.strokeStyle = GRID_COLOR;
-    ctx.lineWidth = 1;
-    ctx.stroke();
 }

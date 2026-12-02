@@ -10,11 +10,7 @@
 
 ## Backlog
 
-open: 1 · in-progress: 0 · done: 0 · dropped: 0
-
-**Open**
-
-- `b-20261202-001` **Keep grid lines sharp at fractional pixel ratios** (bug) #8
+open: 0 · in-progress: 0 · done: 1 · dropped: 0
 
 ## Recent decisions
 
@@ -24,6 +20,7 @@ open: 1 · in-progress: 0 · done: 0 · dropped: 0
 
 ## Recent activity
 
+- 2026-12-02 — Backlog b-20261202-001 done (#8): grid lines snapped to device pixels
 - 2026-12-02 — Backlog b-20261202-001 added (#8): grid lines soft at fractional pixel ratios
 - 2026-12-02 — Arc canvas-camera: render, viewport, input written by Claude (32/32 tests); manual checks remain
 - 2026-12-02 — Arc canvas-camera: camera.ts done (14/14 tests); panBy written by Claude
@@ -33,4 +30,3 @@ open: 1 · in-progress: 0 · done: 0 · dropped: 0
 - 2026-10-15 — Arc canvas-camera: brainstorm entered
 - 2026-10-15 — Arc canvas-camera started (#6), in ideate
 - 2026-10-15 — ADR 0003 accepted: Run the sync server on Node with ws
-- 2026-10-15 — ADR 0002 accepted: Render the board with Canvas 2D
