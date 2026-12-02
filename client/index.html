@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Whiteboard</title>
+        <style>
+            html,
+            body {
+                margin: 0;
+                height: 100%;
+                overflow: hidden;
+            }
+
+            canvas {
+                /* Puzzle: delete this line and look at the bottom edge of the page. */
+                display: block;
+                width: 100vw;
+                height: 100vh;
+                /* Stop the browser from treating drags on the board as page scroll or zoom. */
+                touch-action: none;
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="board"></canvas>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>

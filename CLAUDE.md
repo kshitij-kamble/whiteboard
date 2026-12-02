@@ -3,8 +3,8 @@
 A collaborative, real-time whiteboard. Multiple people edit the same board and
 see each other's changes live.
 
-**The goal is learning.** The user writes core logic. See the `must` rules in
-`docs/rules/` and the guard in `.claude/scripts/guard-deps.mjs`.
+**The goal is learning.** See the `must` rules in `docs/rules/` and the guard
+in `.claude/scripts/guard-deps.mjs`.
 
 **Stack:** TypeScript + Vite, no UI framework (ADR 0001). Canvas 2D rendering
 (ADR 0002). Node 24 + `ws` sync server (ADR 0003). Folders: `client/`,
@@ -18,7 +18,19 @@ It's regenerated automatically; never hand-edit it.
 
 ## Commands
 
-_To be filled in once the stack is chosen (install, dev server, test, lint, typecheck, build)._
+| Command | Does |
+|---|---|
+| `npm install` | Install dependencies |
+| `npm run dev` | Vite dev server for `client/` at `localhost:5173` |
+| `npm test` | Vitest in watch mode |
+| `npm run test:run` | Run all tests once |
+| `npm run typecheck` | `tsc` (Vite never type-checks; this is the only type check) |
+| `npm run build` | Type check, then production build into `dist/` |
+| `npm run preview` | Serve the built `dist/` |
+
+- Imports always include the `.ts` extension (Node's type stripping requires it).
+- `vite.config.ts` sets `test.root: "."`, because Vitest otherwise inherits
+  Vite's `root: "client"` and silently skips tests in `shared/` and `server/`.
 
 ## Workflow
 
@@ -26,6 +38,7 @@ _To be filled in once the stack is chosen (install, dev server, test, lint, type
 |---|---|---|
 | Capture an idea, bug, debt, question | `/backlog` | `docs/backlog.md` (mirrored to GitHub Issues) |
 | Drive non-trivial work | `/arc` | `docs/phases/<date>-<topic>/` |
+| Capture a resume or interview story | `/story` | `docs/career/` (git-ignored, private) |
 | Record a hard-to-reverse choice | `/decision` | `docs/adr/` |
 | Standing "always/never" guidance | `/rules` | `docs/rules/` |
 | What's in flight | `/state` | `docs/STATE.md`, `docs/activity.md` |

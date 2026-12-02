@@ -133,6 +133,8 @@ against ideate + brainstorm decisions.
 - Where did we divert, and was the divert justified in `implement.md`?
 - What did we discover that belongs in a rule (`/rules new`) or an ADR (`/decision new`)?
 - What did we punt? → new backlog items via `/backlog add`.
+- What's worth telling in an interview? → list candidate stories and offer
+  `/story add` for each (private, in `docs/career/`).
 - If linked to a backlog id: does the work clear every gate in
   `docs/definition-of-done.md` for it, universal gates included? An unmet gate
   blocks `/backlog done`.
