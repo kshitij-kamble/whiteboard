@@ -3,8 +3,8 @@
 A collaborative, real-time whiteboard. Multiple people edit the same board and
 see each other's changes live.
 
-**The goal is learning.** The user writes core logic. See the `must` rules in
-`docs/rules/` and the guard in `.claude/scripts/guard-deps.mjs`.
+**The goal is learning.** See the `must` rules in `docs/rules/` and the guard
+in `.claude/scripts/guard-deps.mjs`.
 
 **Stack:** TypeScript + Vite, no UI framework (ADR 0001). Canvas 2D rendering
 (ADR 0002). Node 24 + `ws` sync server (ADR 0003). Folders: `client/`,
@@ -38,6 +38,7 @@ It's regenerated automatically; never hand-edit it.
 |---|---|---|
 | Capture an idea, bug, debt, question | `/backlog` | `docs/backlog.md` (mirrored to GitHub Issues) |
 | Drive non-trivial work | `/arc` | `docs/phases/<date>-<topic>/` |
+| Capture a resume or interview story | `/story` | `docs/career/` (git-ignored, private) |
 | Record a hard-to-reverse choice | `/decision` | `docs/adr/` |
 | Standing "always/never" guidance | `/rules` | `docs/rules/` |
 | What's in flight | `/state` | `docs/STATE.md`, `docs/activity.md` |
