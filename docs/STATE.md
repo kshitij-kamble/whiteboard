@@ -20,6 +20,7 @@ open: 0 · in-progress: 0 · done: 1 · dropped: 0
 
 ## Recent activity
 
+- 2026-12-02 — Arc canvas-camera: manual checks 1–6 pass in Chrome and Firefox; criterion 8 remains
 - 2026-12-02 — Backlog b-20261202-001 done (#8): grid lines snapped to device pixels
 - 2026-12-02 — Backlog b-20261202-001 added (#8): grid lines soft at fractional pixel ratios
 - 2026-12-02 — Arc canvas-camera: render, viewport, input written by Claude (32/32 tests); manual checks remain
@@ -29,4 +30,3 @@ open: 0 · in-progress: 0 · done: 1 · dropped: 0
 - 2026-10-18 — Arc canvas-camera: prep entered, skeleton and 32 spec tests in client/src
 - 2026-10-15 — Arc canvas-camera: brainstorm entered
 - 2026-10-15 — Arc canvas-camera started (#6), in ideate
-- 2026-10-15 — ADR 0003 accepted: Run the sync server on Node with ws
