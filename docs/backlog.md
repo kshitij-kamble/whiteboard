@@ -7,7 +7,7 @@ Item format, tags and statuses: `.claude/skills/backlog/SKILL.md`.
 
 ## grid-soft-at-fractional-dpr  <!-- id: b-20261202-001 -->
 - **tag:** bug
-- **status:** open
+- **status:** done — grid drawn in device pixels via snapGridLine; verified by pixel readback at DPR 1.25, unit tests at 1, 1.25, 1.5, 2
 - **created:** 2026-12-02
 - **linked-phase:**
 - **issue:** #8

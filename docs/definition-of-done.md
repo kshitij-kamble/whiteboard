@@ -17,5 +17,5 @@ the item's own section. An unmet gate blocks `done`.
 
 ## b-20261202-001 — grid-soft-at-fractional-dpr  (`bug`)
 
-- [ ] Unit test for the snapping function at pixel ratios 1, 1.25, 1.5 and 2.
-- [ ] Checked by eye with a device-pixel magnifier (the "Pointer to Pixel" explainer or DevTools).
+- [x] Unit test for the snapping function at pixel ratios 1, 1.25, 1.5 and 2.
+- [x] Checked by eye with a device-pixel magnifier (the "Pointer to Pixel" explainer or DevTools). Done as a pixel readback in Chrome at DPR 1.25: every line 1 device px, no soft greys.

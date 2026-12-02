@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { GRID_BASE_STEP, MIN_GRID_SPACING_PX, createFrameScheduler, gridStep } from "./render.ts";
+import { GRID_BASE_STEP, MIN_GRID_SPACING_PX, createFrameScheduler, gridStep, snapGridLine } from "./render.ts";
 
 /** A fake requestAnimationFrame: collects callbacks, and runs them when told to. */
 function fakeFrames() {
@@ -92,5 +92,44 @@ describe("gridStep", () => {
 
     test("the step is always a multiple of the base step, so coarse lines sit on fine ones", () => {
         for (const zoom of ZOOMS) expect(gridStep(zoom) % GRID_BASE_STEP).toBe(0);
+    });
+});
+
+describe("snapGridLine", () => {
+    const RATIOS = [1, 1.25, 1.5, 2];
+    // Fractional CSS positions, as panning and zooming produce.
+    const POSITIONS = [0, 0.3, 7.5, 13.37, 100.1, 401.6, 1535.9];
+
+    test("every line starts on a whole device pixel and is a whole number of pixels wide", () => {
+        for (const ratio of RATIOS) {
+            for (const pos of POSITIONS) {
+                const line = snapGridLine(pos, ratio);
+                expect(Number.isInteger(line.start)).toBe(true);
+                expect(Number.isInteger(line.width)).toBe(true);
+                expect(line.width).toBeGreaterThanOrEqual(1);
+            }
+        }
+    });
+
+    test("width is the same for every line at a given ratio, so panning doesn't flicker", () => {
+        for (const ratio of RATIOS) {
+            const widths = new Set(POSITIONS.map((pos) => snapGridLine(pos, ratio).width));
+            expect(widths.size).toBe(1);
+        }
+    });
+
+    test("width is about one CSS pixel", () => {
+        expect(snapGridLine(0, 1).width).toBe(1);
+        expect(snapGridLine(0, 1.25).width).toBe(1);
+        expect(snapGridLine(0, 1.5).width).toBe(2);
+        expect(snapGridLine(0, 2).width).toBe(2);
+    });
+
+    test("the line stays within half a device pixel of where it should be", () => {
+        for (const ratio of RATIOS) {
+            for (const pos of POSITIONS) {
+                expect(Math.abs(snapGridLine(pos, ratio).start - pos * ratio)).toBeLessThanOrEqual(0.5);
+            }
+        }
     });
 });

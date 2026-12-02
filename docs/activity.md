@@ -2,6 +2,7 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-02 — Backlog b-20261202-001 done (#8): grid lines snapped to device pixels
 - 2026-12-02 — Backlog b-20261202-001 added (#8): grid lines soft at fractional pixel ratios
 - 2026-12-02 — Arc canvas-camera: render, viewport, input written by Claude (32/32 tests); manual checks remain
 - 2026-12-02 — Arc canvas-camera: camera.ts done (14/14 tests); panBy written by Claude
