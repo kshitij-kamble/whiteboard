@@ -4,7 +4,7 @@ started: 2026-10-15
 updated: 2026-10-18
 backlog:
 issue: 6
-status: prep
+status: implement
 ---
 
 # canvas-camera

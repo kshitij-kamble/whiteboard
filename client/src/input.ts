@@ -9,8 +9,7 @@
 // The pure helpers at the top are tested in input.test.ts. attachInput is DOM
 // wiring, checked by hand in the browser.
 
-import type { Camera } from "./camera.ts";
-import { todo } from "./todo.ts";
+import { panBy, zoomAt, type Camera } from "./camera.ts";
 
 /** Pixels per line when a wheel reports deltaMode = DOM_DELTA_LINE. A tuning value. */
 export const LINE_HEIGHT_PX = 16;
@@ -31,50 +30,155 @@ export type WheelDelta = {
 
 /**
  * Convert a wheel delta to pixels, whatever unit the device reported.
- *
- * TODO(you): pixels pass through unchanged, lines are multiplied by
- * LINE_HEIGHT_PX, and pages by `pageHeightPx` (the canvas height).
+ * Pixels pass through, lines are × LINE_HEIGHT_PX, pages are × `pageHeightPx` (the canvas height).
  */
 export function normalizeWheelDelta(delta: WheelDelta, pageHeightPx: number): { x: number; y: number } {
-    return todo("normalizeWheelDelta");
+    const scale = delta.deltaMode === 1 ? LINE_HEIGHT_PX : delta.deltaMode === 2 ? pageHeightPx : 1;
+    return { x: delta.deltaX * scale, y: delta.deltaY * scale };
 }
+
+/**
+ * Zoom change per pixel of wheel delta. A tuning value: one mouse notch (~100px)
+ * zooms by about ×1.35, and a trackpad pinch (many small deltas) stays smooth.
+ */
+export const ZOOM_SENSITIVITY = 0.003;
 
 /**
  * How much one zoom wheel event zooms, from its (pixel-normalised) deltaY.
  *
- * TODO(you): multiplicative (brainstorm.md §3). Negative deltaY (wheel away from you,
- * or pinch apart) zooms in (factor > 1); positive zooms out; 0 → exactly 1.
- * Zooming in by d and then out by d must land back at the same zoom.
- * Pick a sensitivity that feels right with both a mouse and a trackpad.
+ * Exponential, so it's multiplicative (brainstorm.md §3): f(-d) × f(d) = 1, which means
+ * zooming in and back out by the same amount lands on the same zoom. Negative deltaY
+ * (wheel away from you, or pinch apart) zooms in.
  */
 export function wheelZoomFactor(deltaYPx: number): number {
-    return todo("wheelZoomFactor");
+    return Math.exp(-deltaYPx * ZOOM_SENSITIVITY);
 }
 
 /**
- * Whether a pointerdown should start a pan.
- *
- * TODO(you): yes for the middle button (1); yes for the main button (0) while
- * Space is held; otherwise no. The left button on its own stays free for tools.
+ * Whether a pointerdown should start a pan: the middle button always, the main
+ * button only while Space is held. The left button on its own stays free for tools.
  */
 export function startsPan(button: number, spaceHeld: boolean): boolean {
-    return todo("startsPan");
+    return button === 1 || (button === 0 && spaceHeld);
+}
+
+/** True when keyboard focus is somewhere that types text, so Space must type a space. */
+function isTypingTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 }
 
 /**
  * Attach all listeners to the canvas. Returns a function that removes them again.
  *
- * TODO(you), using the helpers above:
- * - wheel: register with { passive: false } and call preventDefault(), or Ctrl + wheel
- *   zooms the whole browser page. Screen points must be canvas-relative
- *   (clientX - canvas.getBoundingClientRect().left).
- * - pointerdown / pointermove / pointerup / pointercancel: drag-to-pan with
- *   setPointerCapture. preventDefault() on a middle-button pointerdown to stop
- *   Windows autoscroll.
- * - keydown / keyup for Space (on window): preventDefault so the page doesn't
- *   scroll, ignore event.repeat, ignore it while focus is in a text field.
- * - cursor feedback: "grab" while Space is held, "grabbing" during a pan.
+ * - wheel: pan, or zoom at the cursor with Ctrl (pinch arrives as Ctrl + wheel).
+ *   Non-passive with preventDefault, or Ctrl + wheel zooms the whole page.
+ * - pointer events: drag-to-pan with pointer capture, so the drag keeps working
+ *   when the cursor leaves the canvas.
+ * - Space (on window): held = main-button drags pan. Releasing it mid-drag ends the pan.
  */
 export function attachInput(canvas: HTMLCanvasElement, camera: CameraStore): () => void {
-    return todo("attachInput");
+    let spaceHeld = false;
+    /** The drag in progress: which pointer, and where it was last (client px). */
+    let pan: { pointerId: number; lastX: number; lastY: number } | null = null;
+
+    const updateCursor = () => {
+        canvas.style.cursor = pan ? "grabbing" : spaceHeld ? "grab" : "";
+    };
+
+    const endPan = () => {
+        if (!pan) return;
+        if (canvas.hasPointerCapture(pan.pointerId)) canvas.releasePointerCapture(pan.pointerId);
+        pan = null;
+        updateCursor();
+    };
+
+    const onWheel = (event: WheelEvent) => {
+        event.preventDefault();
+        const delta = normalizeWheelDelta(event, canvas.clientHeight);
+        const current = camera.get();
+        if (event.ctrlKey) {
+            const rect = canvas.getBoundingClientRect();
+            const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+            camera.set(zoomAt(current, anchor, wheelZoomFactor(delta.y)));
+        } else {
+            // Scrolling down shows what's below, so the content moves up: the opposite of the delta.
+            camera.set(panBy(current, { x: -delta.x, y: -delta.y }));
+        }
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+        if (pan || !startsPan(event.button, spaceHeld)) return;
+        event.preventDefault();
+        canvas.setPointerCapture(event.pointerId);
+        pan = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY };
+        updateCursor();
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+        if (!pan || event.pointerId !== pan.pointerId) return;
+        // Movement is a difference of two screen points, so the canvas offset cancels out.
+        const delta = { x: event.clientX - pan.lastX, y: event.clientY - pan.lastY };
+        pan.lastX = event.clientX;
+        pan.lastY = event.clientY;
+        camera.set(panBy(camera.get(), delta));
+    };
+
+    const onPointerEnd = (event: PointerEvent) => {
+        if (pan && event.pointerId === pan.pointerId) endPan();
+    };
+
+    // Windows starts middle-button autoscroll from the mouse event, which pointerdown's
+    // preventDefault doesn't always reach, so stop it here too.
+    const onMouseDown = (event: MouseEvent) => {
+        if (event.button === 1) event.preventDefault();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+        if (event.code !== "Space" || isTypingTarget(event.target)) return;
+        event.preventDefault();
+        if (event.repeat || spaceHeld) return;
+        spaceHeld = true;
+        updateCursor();
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+        if (event.code !== "Space" || !spaceHeld) return;
+        spaceHeld = false;
+        // Decided in brainstorm §7: releasing Space ends a Space-drag. A middle-button drag
+        // doesn't need Space, but ending it too keeps the rule simple.
+        endPan();
+        updateCursor();
+    };
+
+    // Switching windows while Space is down never delivers its keyup.
+    const onBlur = () => {
+        spaceHeld = false;
+        endPan();
+        updateCursor();
+    };
+
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerEnd);
+    canvas.addEventListener("pointercancel", onPointerEnd);
+    canvas.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+
+    return () => {
+        endPan();
+        canvas.removeEventListener("wheel", onWheel);
+        canvas.removeEventListener("pointerdown", onPointerDown);
+        canvas.removeEventListener("pointermove", onPointerMove);
+        canvas.removeEventListener("pointerup", onPointerEnd);
+        canvas.removeEventListener("pointercancel", onPointerEnd);
+        canvas.removeEventListener("mousedown", onMouseDown);
+        window.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keyup", onKeyUp);
+        window.removeEventListener("blur", onBlur);
+        canvas.style.cursor = "";
+    };
 }

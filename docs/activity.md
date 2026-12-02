@@ -2,6 +2,11 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-02 — Arc canvas-camera: render, viewport, input written by Claude (32/32 tests); manual checks remain
+- 2026-12-02 — Arc canvas-camera: camera.ts done (14/14 tests); panBy written by Claude
+- 2026-12-02 — Rule user-writes-core-logic retired: Claude may now write core logic
+
+- 2026-10-18 — Arc canvas-camera: align skipped, implement entered
 - 2026-10-18 — Arc canvas-camera: prep entered, skeleton and 32 spec tests in client/src
 - 2026-10-15 — Arc canvas-camera: brainstorm entered
 - 2026-10-15 — Arc canvas-camera started (#6), in ideate

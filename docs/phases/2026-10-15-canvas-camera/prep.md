@@ -36,7 +36,7 @@ passes, and all 32 spec tests fail, each with its own TODO message.
 
 ## Spec tests (32)
 
-- `camera.test.ts` (16): the definition of the camera origin; the scale at
+- `camera.test.ts` (14): the definition of the camera origin; the scale at
   zoom 2; round trips both ways across five cameras and four points; clamp
   limits; panning moves content by exactly the drag and keeps the zoom without
   mutating the input; zoom toward the cursor keeps the anchor fixed (including
