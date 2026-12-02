@@ -15,3 +15,15 @@ For anything touching shared board state, include what a *second* user sees.
 
 1. User can view the grid at pixel ratios 1, 1.25, 1.5 and 2 and every line is crisp: each covers whole device pixels.
 2. User can pan and zoom and the grid lines stay crisp, with no shimmer between frames.
+
+## b-20261203-001 — eraser-tool
+
+1. User can pick the eraser from the toolbar or with E. The cursor shows that erase mode is on.
+2. User can drag the eraser across shapes, and every shape it touches is removed: pen, rectangle, ellipse, arrow and text.
+3. User can see which shapes will be erased while dragging, before releasing.
+4. User can undo one eraser drag in a single step, which restores every shape that drag removed. Redo removes them again.
+5. User can delete selected shapes with a visible Delete button, not only the keyboard.
+6. A second user sees erased shapes disappear within about a second.
+7. Undo only restores the acting user's erases and never removes a collaborator's newer shapes.
+8. After a reload, erased shapes stay gone.
+- Erasing part of a pen stroke, splitting it in two. @undefined

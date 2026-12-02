@@ -18,3 +18,17 @@ slightly soft. They are snapped to whole CSS pixels plus 0.5 and drawn 1 CSS
 pixel wide, which is 1.25 device pixels, so each line straddles pixel
 boundaries. Snap the position and width to whole device pixels instead. Found
 during canvas-camera (#6).
+
+## eraser-tool  <!-- id: b-20261203-001 -->
+- **tag:** feature
+- **status:** open
+- **created:** 2026-12-03
+- **linked-phase:**
+- **issue:** #12
+- **title:** Erase shapes with an eraser tool
+
+The only ways to remove something drawn are undo, or the Delete key with shapes
+selected, which has no button. Add an eraser tool to the toolbar (shortcut E).
+Dragging it across the board deletes every whole shape it touches. Add a Delete
+button that appears when shapes are selected. Erasing part of a pen stroke is
+out of scope.

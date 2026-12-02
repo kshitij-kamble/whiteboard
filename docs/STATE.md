@@ -10,7 +10,11 @@
 
 ## Backlog
 
-open: 0 · in-progress: 0 · done: 1 · dropped: 0
+open: 1 · in-progress: 0 · done: 1 · dropped: 0
+
+**Open**
+
+- `b-20261203-001` **Erase shapes with an eraser tool** (feature) #12
 
 ## Recent decisions
 
