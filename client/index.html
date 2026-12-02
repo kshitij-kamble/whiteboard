@@ -5,6 +5,17 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Whiteboard</title>
         <style>
+            :root {
+                --ui-bg: #ffffff;
+                --ui-border: #e2e4e9;
+                --ui-text: #1e1e1e;
+                --ui-muted: #6b7280;
+                --accent: #4f7cff;
+                --accent-soft: #e8eeff;
+                font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+                color: var(--ui-text);
+            }
+
             html,
             body {
                 margin: 0;
@@ -13,17 +24,247 @@
             }
 
             canvas {
-                /* Puzzle: delete this line and look at the bottom edge of the page. */
                 display: block;
                 width: 100vw;
                 height: 100vh;
                 /* Stop the browser from treating drags on the board as page scroll or zoom. */
                 touch-action: none;
+                cursor: crosshair;
+            }
+            canvas[data-tool="select"] {
+                cursor: default;
+            }
+            canvas[data-tool="text"] {
+                cursor: text;
+            }
+
+            .bar {
+                position: fixed;
+                display: flex;
+                align-items: center;
+                gap: 2px;
+                padding: 4px;
+                background: var(--ui-bg);
+                border: 1px solid var(--ui-border);
+                border-radius: 10px;
+                box-shadow: 0 2px 8px rgb(0 0 0 / 0.06);
+                user-select: none;
+            }
+            .bar .sep {
+                width: 1px;
+                align-self: stretch;
+                margin: 4px 4px;
+                background: var(--ui-border);
+            }
+            #tools {
+                top: 12px;
+                left: 50%;
+                transform: translateX(-50%);
+            }
+            #session {
+                top: 12px;
+                right: 12px;
+                gap: 8px;
+                padding: 4px 4px 4px 10px;
+                font-size: 13px;
+            }
+            #view {
+                bottom: 12px;
+                right: 12px;
+            }
+            #help {
+                bottom: 12px;
+                left: 12px;
+                font-size: 12px;
+                color: var(--ui-muted);
+                padding: 6px 10px;
+            }
+
+            button {
+                font: inherit;
+                color: inherit;
+                min-width: 32px;
+                height: 32px;
+                padding: 0 6px;
+                border: 0;
+                border-radius: 7px;
+                background: transparent;
+                display: inline-grid;
+                place-items: center;
+                cursor: pointer;
+            }
+            button:hover:not(:disabled) {
+                background: #f1f2f5;
+            }
+            button.active {
+                background: var(--accent-soft);
+                color: var(--accent);
+            }
+            button:disabled {
+                opacity: 0.35;
+                cursor: default;
+            }
+            button:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 1px;
+            }
+            button svg {
+                width: 18px;
+                height: 18px;
+                fill: none;
+                stroke: currentColor;
+                stroke-width: 1.8;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+
+            button[data-color]::before {
+                content: "";
+                width: 16px;
+                height: 16px;
+                border-radius: 50%;
+                background: var(--swatch);
+                box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+            }
+            button[data-color].active {
+                background: transparent;
+                box-shadow: inset 0 0 0 2px var(--accent);
+            }
+            button[data-width]::before {
+                content: "";
+                width: 16px;
+                height: var(--w);
+                border-radius: 4px;
+                background: currentColor;
+            }
+
+            #status {
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                background: #f5a524;
+            }
+            #status[data-status="online"] {
+                background: #30a46c;
+            }
+            #status[data-status="offline"] {
+                background: #e5484d;
+            }
+            #people {
+                color: var(--ui-muted);
+            }
+            #name::before {
+                content: "";
+                width: 8px;
+                height: 8px;
+                margin-right: 6px;
+                border-radius: 50%;
+                background: var(--me);
+                display: inline-block;
+            }
+            #name {
+                display: inline-flex;
+                align-items: center;
+            }
+            #share {
+                background: var(--accent);
+                color: white;
+                padding: 0 12px;
+            }
+            #share:hover {
+                background: #3f6bef;
+            }
+
+            .text-editor {
+                position: fixed;
+                margin: 0;
+                padding: 0;
+                border: 0;
+                outline: 1px dashed var(--accent);
+                background: transparent;
+                resize: none;
+                overflow: hidden;
+                white-space: pre;
+                z-index: 10;
+            }
+
+            @media (max-width: 760px) {
+                #help {
+                    display: none;
+                }
+                #tools {
+                    top: auto;
+                    bottom: 12px;
+                    max-width: calc(100vw - 24px);
+                    overflow-x: auto;
+                }
+                #view {
+                    bottom: 70px;
+                }
             }
         </style>
     </head>
     <body>
         <canvas id="board"></canvas>
+
+        <div id="tools" class="bar" role="toolbar" aria-label="Tools">
+            <button data-tool="select" title="Select (V)" aria-label="Select">
+                <svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z" /></svg>
+            </button>
+            <button data-tool="pen" title="Pen (P)" aria-label="Pen">
+                <svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z" /><path d="M14 7l3 3" /></svg>
+            </button>
+            <button data-tool="rect" title="Rectangle (R)" aria-label="Rectangle">
+                <svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1" /></svg>
+            </button>
+            <button data-tool="ellipse" title="Ellipse (O)" aria-label="Ellipse">
+                <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6" /></svg>
+            </button>
+            <button data-tool="arrow" title="Arrow (A)" aria-label="Arrow">
+                <svg viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9" /></svg>
+            </button>
+            <button data-tool="text" title="Text (T)" aria-label="Text">
+                <svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
+            </button>
+            <span class="sep"></span>
+            <button data-color="#1e1e1e" title="Black" aria-label="Black"></button>
+            <button data-color="#e5484d" title="Red" aria-label="Red"></button>
+            <button data-color="#f76b15" title="Orange" aria-label="Orange"></button>
+            <button data-color="#30a46c" title="Green" aria-label="Green"></button>
+            <button data-color="#0090ff" title="Blue" aria-label="Blue"></button>
+            <button data-color="#6e56cf" title="Purple" aria-label="Purple"></button>
+            <span class="sep"></span>
+            <button data-width="2" data-font="18" style="--w: 2px" title="Thin" aria-label="Thin"></button>
+            <button data-width="3" data-font="24" style="--w: 3px" title="Medium" aria-label="Medium"></button>
+            <button data-width="6" data-font="36" style="--w: 6px" title="Thick" aria-label="Thick"></button>
+            <button id="fill" title="Fill shapes" aria-label="Fill shapes">
+                <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" fill-opacity="0.25" /></svg>
+            </button>
+            <span class="sep"></span>
+            <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
+                <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 010 12h-3" /></svg>
+            </button>
+            <button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+                <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5" /><path d="M20 9H10a6 6 0 000 12h3" /></svg>
+            </button>
+            <button id="delete" title="Delete (Del)" aria-label="Delete">
+                <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+            </button>
+        </div>
+
+        <div id="session" class="bar">
+            <span id="status" title="Connecting…"></span>
+            <span id="people"></span>
+            <button id="name" title="Change your name"></button>
+            <button id="share" title="Copy a link to this board">Share</button>
+        </div>
+
+        <div id="view" class="bar">
+            <button id="zoom" title="Reset zoom to 100%">100%</button>
+        </div>
+
+        <div id="help" class="bar">Space + drag or scroll to pan · Ctrl + scroll to zoom · Shift for squares</div>
+
         <script type="module" src="/src/main.ts"></script>
     </body>
 </html>

@@ -28,3 +28,6 @@ Thumbs.db
 
 # Resume notes: private, see .claude/skills/story/SKILL.md
 docs/career/
+
+# Vercel CLI project link
+.vercel/
