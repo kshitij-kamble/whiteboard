@@ -19,3 +19,9 @@ the item's own section. An unmet gate blocks `done`.
 
 - [x] Unit test for the snapping function at pixel ratios 1, 1.25, 1.5 and 2.
 - [x] Checked by eye with a device-pixel magnifier (the "Pointer to Pixel" explainer or DevTools). Done as a pixel readback in Chrome at DPR 1.25: every line 1 device px, no soft greys.
+
+## b-20261203-001 — eraser-tool  (`feature`)
+
+- [ ] Unit tests for the hit test: an eraser path against each shape type, including thin pen strokes and arrows at different zoom levels.
+- [ ] Unit test showing one drag produces a single undo entry.
+- [ ] Two-browser check: erase in one, it disappears in the other, and it stays gone after a reload.
