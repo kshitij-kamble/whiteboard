@@ -11,11 +11,10 @@
 
 ## Backlog
 
-open: 2 · in-progress: 0 · done: 1 · dropped: 0
+open: 1 · in-progress: 0 · done: 2 · dropped: 0
 
 **Open**
 
-- `b-20261203-001` **Erase shapes with an eraser tool** (feature) #12
 - `b-20261203-002` **Check the new sync on Vercel with production Redis** (spike) #16 → 2026-12-03-sync-model
 
 ## Recent decisions
@@ -32,8 +31,8 @@ open: 2 · in-progress: 0 · done: 1 · dropped: 0
 - 2026-12-03 — ADR 0004 accepted: Sync by server-ordered, per-property last-writer-wins
 - 2026-12-03 — Arc sync-model: naive sync broken, 8 failures recorded (3 diverge, 4 lose edits, 20/20 across instances); brainstorm entered
 - 2026-12-03 — Arc sync-model started (#15), in ideate
+- 2026-12-03 — Backlog b-20261203-001 done (#12): eraser tool
 - 2026-12-02 — Arc canvas-camera: manual checks 1–6 pass in Chrome and Firefox; criterion 8 remains
 - 2026-12-02 — Backlog b-20261202-001 done (#8): grid lines snapped to device pixels
 - 2026-12-02 — Backlog b-20261202-001 added (#8): grid lines soft at fractional pixel ratios
 - 2026-12-02 — Arc canvas-camera: render, viewport, input written by Claude (32/32 tests); manual checks remain
-- 2026-12-02 — Arc canvas-camera: camera.ts done (14/14 tests); panBy written by Claude

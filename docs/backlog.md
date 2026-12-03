@@ -21,7 +21,7 @@ during canvas-camera (#6).
 
 ## eraser-tool  <!-- id: b-20261203-001 -->
 - **tag:** feature
-- **status:** open
+- **status:** done — eraser tool (E): drag marks touched shapes faded, release deletes them as one undo step; checked with two clients and a reload. The Delete button already existed (disabled with no selection), kept as is
 - **created:** 2026-12-03
 - **linked-phase:**
 - **issue:** #12
