@@ -54,7 +54,7 @@ let user = makeUser();
 let camera: Camera = { x: -80, y: -80, zoom: 1 };
 let tool: ToolName = "pen";
 const style: Style = { stroke: "#1e1e1e", strokeWidth: 3, fill: false, fontSize: 24 };
-const toolState: ToolState = { selection: new Set(), marquee: null, editing: null };
+const toolState: ToolState = { selection: new Set(), marquee: null, editing: null, erasing: new Set() };
 const cursors = new Map<string, { user: User; x: number; y: number; seen: number }>();
 
 const frames = createFrameScheduler(() => {
@@ -64,6 +64,7 @@ const frames = createFrameScheduler(() => {
         shapes: doc.ordered(),
         selection: toolState.selection,
         hidden: toolState.editing,
+        faded: toolState.erasing,
         marquee: toolState.marquee,
         cursors: cursors.values(),
     });
@@ -285,7 +286,7 @@ function updateChrome() {
 
 // ---------------------------------------------------------------- keyboard
 
-const TOOL_KEYS: Record<string, ToolName> = { v: "select", p: "pen", r: "rect", o: "ellipse", a: "arrow", t: "text" };
+const TOOL_KEYS: Record<string, ToolName> = { v: "select", p: "pen", r: "rect", o: "ellipse", a: "arrow", t: "text", e: "eraser" };
 
 window.addEventListener("keydown", (e) => {
     const target = e.target as HTMLElement | null;

@@ -22,11 +22,14 @@ export type Scene = {
     readonly selection: ReadonlySet<string>;
     /** A shape to skip (text being edited in a textarea on top). */
     readonly hidden: string | null;
+    /** Shapes drawn faded: marked by the eraser, not yet deleted. */
+    readonly faded: ReadonlySet<string>;
     readonly marquee: Bounds | null;
     readonly cursors: Iterable<{ readonly user: User; readonly x: number; readonly y: number }>;
 };
 
 const SELECTION_COLOR = "#4f7cff";
+const ERASING_ALPHA = 0.25;
 
 export type FrameScheduler = {
     /** Ask for a redraw. Any number of calls before the next frame produce one draw. */
@@ -124,8 +127,10 @@ export function render(ctx: CanvasRenderingContext2D, viewport: Viewport, camera
         const pad = shape.strokeWidth + 20;
         if (b.x - pad > visible.x + visible.w || b.x + b.w + pad < visible.x) continue;
         if (b.y - pad > visible.y + visible.h || b.y + b.h + pad < visible.y) continue;
+        ctx.globalAlpha = scene.faded.has(shape.id) ? ERASING_ALPHA : 1;
         drawShape(ctx, shape);
     }
+    ctx.globalAlpha = 1;
 
     // 5. Selection and marquee: 1 CSS px lines whatever the zoom.
     ctx.lineWidth = 1 / camera.zoom;

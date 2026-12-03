@@ -100,6 +100,29 @@ export function topHit(shapes: readonly Shape[], p: Point, tolerance: number): S
     return null;
 }
 
+/**
+ * Every shape that the segment a→b touches, in paint order. For the eraser: a and b are
+ * consecutive pointer positions, so a fast drag still catches shapes between two events.
+ *
+ * Samples the segment every `tolerance` world units and hit-tests each sample. Any point
+ * on the segment is then within tolerance/2 of a sample, so nothing it crosses is skipped.
+ * The sample count is screen distance / hit pixels, so it stays small at any zoom.
+ */
+export function shapesAlongPath(shapes: readonly Shape[], a: Point, b: Point, tolerance: number): Shape[] {
+    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / Math.max(tolerance, 1e-6)));
+    const hit: Shape[] = [];
+    for (const s of shapes) {
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            if (hitTest(s, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, tolerance)) {
+                hit.push(s);
+                break;
+            }
+        }
+    }
+    return hit;
+}
+
 /** The same shape moved by (dx, dy) world units. */
 export function moveShape(s: Shape, dx: number, dy: number): Shape {
     return { ...s, x: s.x + dx, y: s.y + dy };
