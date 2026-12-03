@@ -9,7 +9,6 @@ import type { Doc } from "./doc.ts";
 import {
     boundsIntersect,
     measureText,
-    moveShape,
     newId,
     shapeBounds,
     shapesAlongPath,
@@ -164,6 +163,20 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
         deps.invalidate();
     };
 
+    /**
+     * Each dragged shape as it is now, placed (dx, dy) from where the drag began.
+     * Built from the current shape, not the copy taken at the start, so a recolour
+     * someone makes mid-drag isn't written back over. Shapes deleted meanwhile drop out.
+     */
+    const movedFrom = (originals: Map<string, Shape>, dx: number, dy: number): Shape[] => {
+        const out: Shape[] = [];
+        for (const [id, o] of originals) {
+            const cur = doc.get(id);
+            if (cur) out.push({ ...cur, x: o.x + dx, y: o.y + dy });
+        }
+        return out;
+    };
+
     // ------------------------------------------------------------ eraser
 
     const markErased = (a: Point, b: Point) => {
@@ -288,7 +301,7 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
             const dx = p.x - gesture.start.x, dy = p.y - gesture.start.y;
             if (!gesture.moved && Math.hypot(dx, dy) * zoom < 2) return;
             gesture.moved = true;
-            doc.preview([...gesture.originals.values()].map((s) => moveShape(s, dx, dy)));
+            doc.preview(movedFrom(gesture.originals, dx, dy));
             return;
         }
 
@@ -326,10 +339,12 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
         } else if (g.kind === "move") {
             if (g.moved) {
                 const p = toWorld(event);
-                const dx = p.x - g.start.x, dy = p.y - g.start.y;
-                const moved = [...g.originals.values()].map((s) => moveShape(s, dx, dy));
-                if (cancelled) doc.preview([...g.originals.values()]);
-                else doc.commit(moved, [], new Map([...g.originals].map(([id, s]) => [id, s])));
+                if (cancelled) doc.preview(movedFrom(g.originals, 0, 0));
+                else {
+                    const dx = p.x - g.start.x, dy = p.y - g.start.y;
+                    const before = movedFrom(g.originals, 0, 0);
+                    doc.commit(movedFrom(g.originals, dx, dy), [], new Map(before.map((s) => [s.id, s])));
+                }
             }
         } else if (g.kind === "erase") {
             // Someone else may have deleted a marked shape meanwhile: only erase what's still here.

@@ -32,3 +32,17 @@ selected, which has no button. Add an eraser tool to the toolbar (shortcut E).
 Dragging it across the board deletes every whole shape it touches. Add a Delete
 button that appears when shapes are selected. Erasing part of a pen stroke is
 out of scope.
+
+## verify-sync-on-vercel  <!-- id: b-20261203-002 -->
+- **tag:** spike
+- **status:** open
+- **created:** 2026-12-03
+- **linked-phase:** 2026-12-03-sync-model
+- **issue:** #16
+- **title:** Check the new sync on Vercel with production Redis
+
+The sync-model arc (ADR 0004) was tested against Redis 8 in Docker with two
+local instances. The deployed version uses whatever `REDIS_URL` / `KV_URL`
+points to, and the new server runs Lua scripts that call `PUBLISH`. Check
+that the provider supports both, and that two browsers on the deployed board
+converge, including across a socket reconnect (Vercel closes them at 300 s).
