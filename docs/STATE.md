@@ -6,25 +6,30 @@
 
 | Topic | Phase | Updated | Backlog |
 |---|---|---|---|
-| [sync-model](phases/2026-12-03-sync-model/index.md) | brainstorm | 2026-12-03 |  |
+| [sync-model](phases/2026-12-03-sync-model/index.md) | reconcile | 2026-12-03 |  |
 | [canvas-camera](phases/2026-10-15-canvas-camera/index.md) | implement | 2026-10-18 |  |
 
 ## Backlog
 
-open: 1 · in-progress: 0 · done: 1 · dropped: 0
+open: 2 · in-progress: 0 · done: 1 · dropped: 0
 
 **Open**
 
 - `b-20261203-001` **Erase shapes with an eraser tool** (feature) #12
+- `b-20261203-002` **Check the new sync on Vercel with production Redis** (spike) #16 → 2026-12-03-sync-model
 
 ## Recent decisions
 
+- [0004. Sync by server-ordered, per-property last-writer-wins](adr/0004-server-ordered-per-property-sync.md) — accepted
 - [0003. Run the sync server on Node with `ws`](adr/0003-node-ws-server.md) — accepted
 - [0002. Render the board with Canvas 2D](adr/0002-canvas-2d-rendering.md) — accepted
 - [0001. TypeScript and Vite, no UI framework](adr/0001-typescript-vite-no-ui-framework.md) — accepted
 
 ## Recent activity
 
+- 2026-12-03 — Backlog b-20261203-002 added (#16): check the new sync on Vercel
+- 2026-12-03 — Arc sync-model: implemented and reconciled; 9 break-it rows pass on memory and two Redis instances; criterion 10 (user explains) and production check (#16) remain
+- 2026-12-03 — ADR 0004 accepted: Sync by server-ordered, per-property last-writer-wins
 - 2026-12-03 — Arc sync-model: naive sync broken, 8 failures recorded (3 diverge, 4 lose edits, 20/20 across instances); brainstorm entered
 - 2026-12-03 — Arc sync-model started (#15), in ideate
 - 2026-12-02 — Arc canvas-camera: manual checks 1–6 pass in Chrome and Firefox; criterion 8 remains
@@ -32,6 +37,3 @@ open: 1 · in-progress: 0 · done: 1 · dropped: 0
 - 2026-12-02 — Backlog b-20261202-001 added (#8): grid lines soft at fractional pixel ratios
 - 2026-12-02 — Arc canvas-camera: render, viewport, input written by Claude (32/32 tests); manual checks remain
 - 2026-12-02 — Arc canvas-camera: camera.ts done (14/14 tests); panBy written by Claude
-- 2026-12-02 — Rule user-writes-core-logic retired: Claude may now write core logic
-- 2026-10-18 — Arc canvas-camera: align skipped, implement entered
-- 2026-10-18 — Arc canvas-camera: prep entered, skeleton and 32 spec tests in client/src

@@ -5,150 +5,316 @@
 //     (docs: vercel.com/docs/functions/websockets).
 //   - Plain Node: server/dev.ts imports this and calls listen().
 //
-// Vercel instances share no memory, and a client may land on any instance. With
-// REDIS_URL set, board contents live in a Redis hash and every message is also
-// published on a Redis channel, so other instances relay it to their sockets.
-// Without it, everything stays in this process (fine for local dev and a single
-// long-running server).
+// Sync model (ADR 0004): clients send numbered batches of operations. Each board
+// applies batches one at a time, and that order is the only order: every client,
+// the sender included, hears the results in it. The sender gets an `ack`, everyone
+// else the ops that applied.
 //
-// Only `import type` from outside api/: runtime imports there aren't bundled.
+// Vercel instances share no memory, and a client may land on any instance. With
+// REDIS_URL set, a Lua script applies each batch, numbers it and publishes it in one
+// atomic step, and every instance delivers only what comes back from the
+// subscription, its own batches included. Without it, a store in this process does
+// the same (local dev, a single long-running server, tests).
+//
+// Only `import type` from outside api/: runtime imports there aren't bundled. So the
+// apply rule is written out here twice (memory, Lua) and once in client/src/ops.ts;
+// server/sync.test.ts keeps all three agreeing.
 
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { Redis } from "ioredis";
 import { WebSocket, WebSocketServer } from "ws";
-import type { ClientMessage, ServerMessage, Shape, User } from "../shared/protocol.ts";
+import type { ClientMessage, Op, ServerMessage, Shape, User } from "../shared/protocol.ts";
 
 const BOARD_ID = /^[A-Za-z0-9_-]{4,64}$/;
-const MAX_SHAPES_PER_MESSAGE = 500;
+/** Shape ids and sessions: `|` must never appear, it separates id from property in Redis. */
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+// Keep in step with shared/protocol.ts.
+const MAX_OPS_PER_BATCH = 500;
 const MAX_SHAPES_PER_BOARD = 20_000;
-const INSTANCE = randomUUID();
+/** Sessions are per page load; remembering their last batch for a week is plenty. */
+const ACKS_TTL_S = 7 * 24 * 3600;
+/** Every field a shape can have: what `put` and `del` clear in Redis. */
+const SHAPE_FIELDS = ["id", "type", "x", "y", "w", "h", "points", "text", "fontSize", "stroke", "fill", "strokeWidth", "z"];
 
-// ---------------------------------------------------------------- storage + fan-out
+// ---------------------------------------------------------------- stores
 
-type Relay = { origin: string; board: string; msg: ServerMessage; exceptSocket?: string };
+/** A batch the board has applied, at position `seq` in its order. `ops`: only those that applied. */
+type Applied = { board: string; seq: number; session: string; batch: number; ops: Op[]; from: string };
+/** Cursors and leaves: not stored, order doesn't matter. */
+type Presence = { origin: string; board: string; msg: ServerMessage; exceptSocket: string };
 
-interface Backend {
-    load(board: string): Promise<Shape[]>;
-    put(board: string, shapes: Shape[]): Promise<void>;
-    del(board: string, ids: string[]): Promise<void>;
+type Snapshot = { shapes: Shape[]; acked: number; seq: number };
+
+interface Store {
+    load(board: string, session: string): Promise<Snapshot>;
+    /** The outcome arrives through `onApplied`, on every instance, in board order. */
+    apply(board: string, session: string, batch: number, ops: Op[], from: string): Promise<void>;
     /** Tell other instances. Local sockets are handled by the caller. */
-    publish(relay: Relay): void;
+    publishPresence(p: Presence): void;
+    close(): void;
 }
 
-function memoryBackend(): Backend {
-    const boards = new Map<string, Map<string, Shape>>();
-    const board = (id: string) => {
+type StoreEvents = { applied(e: Applied): void; presence(p: Presence): void };
+
+/** The apply rule, on a map. Returns whether the op changed anything. */
+function applyToMap(shapes: Map<string, Shape>, op: Op): boolean {
+    switch (op.k) {
+        case "put":
+            if (!shapes.has(op.shape.id) && shapes.size >= MAX_SHAPES_PER_BOARD) return false;
+            shapes.set(op.shape.id, op.shape);
+            return true;
+        case "set": {
+            const s = shapes.get(op.id);
+            if (!s) return false;
+            shapes.set(op.id, { ...s, ...op.props });
+            return true;
+        }
+        case "del":
+            return shapes.delete(op.id);
+    }
+}
+
+function memoryStore(on: StoreEvents): Store {
+    type Board = { shapes: Map<string, Shape>; seq: number; acks: Map<string, number> };
+    const boards = new Map<string, Board>();
+    const get = (id: string) => {
         let b = boards.get(id);
-        if (!b) boards.set(id, (b = new Map()));
+        if (!b) boards.set(id, (b = { shapes: new Map(), seq: 0, acks: new Map() }));
         return b;
     };
     return {
-        async load(id) {
-            return [...board(id).values()];
+        async load(board, session) {
+            const b = get(board);
+            return { shapes: [...b.shapes.values()], acked: b.acks.get(session) ?? 0, seq: b.seq };
         },
-        async put(id, shapes) {
-            const b = board(id);
-            for (const s of shapes) if (b.size < MAX_SHAPES_PER_BOARD || b.has(s.id)) b.set(s.id, s);
+        // No await inside: each batch applies in one step, so this process is the single orderer.
+        async apply(board, session, batch, ops, from) {
+            const b = get(board);
+            if (batch <= (b.acks.get(session) ?? 0)) {
+                on.applied({ board, seq: b.seq, session, batch, ops: [], from }); // already applied: ack again
+                return;
+            }
+            const applied = ops.filter((op) => applyToMap(b.shapes, op));
+            b.acks.set(session, batch);
+            on.applied({ board, seq: ++b.seq, session, batch, ops: applied, from });
         },
-        async del(id, ids) {
-            const b = board(id);
-            for (const i of ids) b.delete(i);
-        },
-        publish() {},
+        publishPresence() {},
+        close() {},
     };
 }
 
-function redisBackend(url: string, onRelay: (relay: Relay) => void): Backend {
-    const key = (board: string) => `wb:board:${board}`;
-    const CHANNEL = "wb:relay";
-    const redis = new Redis(url, { maxRetriesPerRequest: 3, lazyConnect: false });
+// The board in Redis, per board id <b>:
+//   wb:shapes:<b>  hash, field "<shape id>|<property>" → that property's JSON (written by Node;
+//                  Lua only moves strings, so values never pass through Lua's cjson)
+//   wb:ids:<b>     set of shape ids
+//   wb:seq:<b>     the board's position in its order
+//   wb:acks:<b>    hash, session → last batch applied
+// Old boards (wb:board:<b>, shape id → whole shape JSON) are migrated on first load.
+
+/**
+ * KEYS: shapes, ids, seq, acks. ARGV: session, batch, channel, event prefix, max shapes,
+ * acks ttl, n, n field names, then per op: kind, id, op JSON, m, m × (field, value JSON).
+ */
+const APPLY_LUA = `
+local shapes, ids, seqk, acks = KEYS[1], KEYS[2], KEYS[3], KEYS[4]
+local session, batch, channel, prefix = ARGV[1], tonumber(ARGV[2]), ARGV[3], ARGV[4]
+local max, ttl, nfields = tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7])
+local acked = tonumber(redis.call('HGET', acks, session) or '0')
+if batch <= acked then
+    redis.call('PUBLISH', channel, prefix .. ',"seq":' .. (redis.call('GET', seqk) or '0') .. ',"ops":[]}')
+    return 0
+end
+local function clear(id)
+    local f = {}
+    for j = 1, nfields do f[j] = id .. '|' .. ARGV[7 + j] end
+    redis.call('HDEL', shapes, unpack(f))
+end
+local applied = {}
+local i = 8 + nfields
+while i <= #ARGV do
+    local kind, id, json, m = ARGV[i], ARGV[i + 1], ARGV[i + 2], tonumber(ARGV[i + 3])
+    local exists = redis.call('SISMEMBER', ids, id) == 1
+    local ok = false
+    if kind == 'put' then
+        if exists or redis.call('SCARD', ids) < max then
+            if exists then clear(id) end
+            redis.call('SADD', ids, id)
+            ok = true
+        end
+    elseif kind == 'set' then
+        ok = exists
+    elseif exists then
+        clear(id)
+        redis.call('SREM', ids, id)
+        ok = true
+    end
+    if ok and m > 0 then
+        local args = {}
+        for j = 0, m - 1 do
+            args[#args + 1] = id .. '|' .. ARGV[i + 4 + 2 * j]
+            args[#args + 1] = ARGV[i + 5 + 2 * j]
+        end
+        redis.call('HSET', shapes, unpack(args))
+    end
+    if ok then applied[#applied + 1] = json end
+    i = i + 4 + 2 * m
+end
+redis.call('HSET', acks, session, batch)
+redis.call('EXPIRE', acks, ttl)
+local seq = redis.call('INCR', seqk)
+redis.call('PUBLISH', channel, prefix .. ',"seq":' .. seq .. ',"ops":[' .. table.concat(applied, ',') .. ']}')
+return seq
+`;
+
+/** KEYS: shapes, seq, acks. ARGV: session. Shapes, position and ack in one atomic read. */
+const LOAD_LUA = `
+return { redis.call('HGETALL', KEYS[1]), redis.call('GET', KEYS[2]) or '0', redis.call('HGET', KEYS[3], ARGV[1]) or '0' }
+`;
+
+/** KEYS: old, shapes, ids. ARGV: n ids, the ids, then field/value pairs. Only if not migrated yet. */
+const MIGRATE_LUA = `
+if redis.call('EXISTS', KEYS[2]) == 0 and redis.call('EXISTS', KEYS[3]) == 0 then
+    local n = tonumber(ARGV[1])
+    for j = 2, n + 1, 1000 do redis.call('SADD', KEYS[3], unpack(ARGV, j, math.min(j + 999, n + 1))) end
+    for j = n + 2, #ARGV, 1000 do redis.call('HSET', KEYS[2], unpack(ARGV, j, math.min(j + 999, #ARGV))) end
+end
+redis.call('DEL', KEYS[1])
+`;
+
+type Scripts = {
+    wbApply(...args: (string | number)[]): Promise<number>;
+    wbLoad(...args: string[]): Promise<[string[], string, string]>;
+    wbMigrate(...args: string[]): Promise<unknown>;
+};
+
+function redisStore(url: string, instance: string, on: StoreEvents): Store {
+    const APPLIED = "wb:applied";
+    const PRESENCE = "wb:relay";
+    const keys = (b: string) => ({
+        shapes: `wb:shapes:${b}`, ids: `wb:ids:${b}`, seq: `wb:seq:${b}`, acks: `wb:acks:${b}`, old: `wb:board:${b}`,
+    });
+    const redis = new Redis(url, { maxRetriesPerRequest: 3 });
     // A subscribed connection can't run other commands, so it gets its own.
     const sub = new Redis(url, { maxRetriesPerRequest: null });
     redis.on("error", (e) => console.error("[redis]", e.message));
     sub.on("error", (e) => console.error("[redis sub]", e.message));
-    void sub.subscribe(CHANNEL);
-    sub.on("message", (_channel, raw) => {
+    // defineCommand runs EVALSHA and falls back to EVAL when Redis has lost the script.
+    redis.defineCommand("wbApply", { numberOfKeys: 4, lua: APPLY_LUA });
+    redis.defineCommand("wbLoad", { numberOfKeys: 3, lua: LOAD_LUA });
+    redis.defineCommand("wbMigrate", { numberOfKeys: 3, lua: MIGRATE_LUA });
+    const scripts = redis as unknown as Scripts;
+
+    const subscribed = sub.subscribe(APPLIED, PRESENCE);
+    sub.on("message", (channel, raw) => {
         try {
-            const relay = JSON.parse(raw) as Relay;
-            if (relay.origin !== INSTANCE) onRelay(relay);
+            if (channel === APPLIED) on.applied(JSON.parse(raw) as Applied);
+            else {
+                const p = JSON.parse(raw) as Presence;
+                if (p.origin !== instance) on.presence(p);
+            }
         } catch {
             // ignore malformed
         }
     });
+
+    const migrate = async (board: string) => {
+        const k = keys(board);
+        if (!(await redis.exists(k.old))) return;
+        const old = await redis.hvals(k.old);
+        const ids: string[] = [];
+        const pairs: string[] = [];
+        for (const raw of old) {
+            const s = JSON.parse(raw) as Record<string, unknown>;
+            if (typeof s.id !== "string" || !ID.test(s.id)) continue;
+            ids.push(s.id);
+            for (const [f, v] of Object.entries(s)) if (v !== undefined) pairs.push(`${s.id}|${f}`, JSON.stringify(v));
+        }
+        await scripts.wbMigrate(k.old, k.shapes, k.ids, String(ids.length), ...ids, ...pairs);
+    };
+
     return {
-        async load(board) {
-            const all = await redis.hvals(key(board));
-            return all.map((v) => JSON.parse(v) as Shape);
+        async load(board, session) {
+            await subscribed; // or an event between this read and the subscription could be missed
+            await migrate(board);
+            const k = keys(board);
+            const [flat, seq, acked] = await scripts.wbLoad(k.shapes, k.seq, k.acks, session);
+            const byId = new Map<string, Record<string, unknown>>();
+            for (let i = 0; i < flat.length; i += 2) {
+                const field = flat[i]!;
+                const bar = field.lastIndexOf("|");
+                const id = field.slice(0, bar);
+                let s = byId.get(id);
+                if (!s) byId.set(id, (s = {}));
+                s[field.slice(bar + 1)] = JSON.parse(flat[i + 1]!);
+            }
+            return { shapes: [...byId.values()] as unknown as Shape[], acked: Number(acked), seq: Number(seq) };
         },
-        async put(board, shapes) {
-            if (shapes.length === 0) return;
-            const size = await redis.hlen(key(board));
-            if (size >= MAX_SHAPES_PER_BOARD) return;
-            const args: string[] = [];
-            for (const s of shapes) args.push(s.id, JSON.stringify(s));
-            await redis.hset(key(board), ...args);
+        async apply(board, session, batch, ops, from) {
+            const k = keys(board);
+            const prefix = JSON.stringify({ board, session, batch, from }).slice(0, -1);
+            const args: (string | number)[] = [session, batch, APPLIED, prefix, MAX_SHAPES_PER_BOARD, ACKS_TTL_S];
+            args.push(SHAPE_FIELDS.length, ...SHAPE_FIELDS);
+            for (const op of ops) {
+                const fields = Object.entries(op.k === "put" ? op.shape : op.k === "set" ? op.props : {}).filter(
+                    ([, v]) => v !== undefined,
+                );
+                args.push(op.k, op.k === "put" ? op.shape.id : op.id, JSON.stringify(op), fields.length);
+                for (const [f, v] of fields) args.push(f, JSON.stringify(v));
+            }
+            await scripts.wbApply(k.shapes, k.ids, k.seq, k.acks, ...args);
         },
-        async del(board, ids) {
-            if (ids.length) await redis.hdel(key(board), ...ids);
+        publishPresence(p) {
+            redis.publish(PRESENCE, JSON.stringify(p)).catch((e) => console.error("[redis publish]", e));
         },
-        publish(relay) {
-            redis.publish(CHANNEL, JSON.stringify(relay)).catch((e) => console.error("[redis publish]", e));
+        close() {
+            redis.disconnect();
+            sub.disconnect();
         },
     };
-}
-
-// ---------------------------------------------------------------- rooms
-
-type Client = { id: string; socket: WebSocket; board: string | null; user: User | null };
-
-const rooms = new Map<string, Set<Client>>();
-
-function deliver(board: string, msg: ServerMessage, exceptSocket?: string): void {
-    const room = rooms.get(board);
-    if (!room) return;
-    const data = JSON.stringify(msg);
-    for (const c of room) {
-        if (c.id !== exceptSocket && c.socket.readyState === WebSocket.OPEN) c.socket.send(data);
-    }
-}
-
-const redisUrl = process.env.REDIS_URL ?? process.env.KV_URL;
-const backend: Backend = redisUrl
-    ? redisBackend(redisUrl, (r) => deliver(r.board, r.msg, r.exceptSocket))
-    : memoryBackend();
-
-/** Send to everyone on the board, on every instance, except the sender's own socket. */
-function broadcast(board: string, msg: ServerMessage, exceptSocket: string): void {
-    deliver(board, msg, exceptSocket);
-    backend.publish({ origin: INSTANCE, board, msg, exceptSocket });
-}
-
-function send(client: Client, msg: ServerMessage): void {
-    if (client.socket.readyState === WebSocket.OPEN) client.socket.send(JSON.stringify(msg));
 }
 
 // ---------------------------------------------------------------- validation
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isStr = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+const isId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
 const SHAPE_TYPES = new Set(["pen", "rect", "ellipse", "arrow", "text"]);
+
+/** Every property `set` may change, and its check. `id` and `type` never change. */
+const PROP_CHECKS: Record<string, (v: unknown) => boolean> = {
+    x: isNum, y: isNum, w: isNum, h: isNum, z: isNum, strokeWidth: isNum,
+    stroke: (v) => isStr(v, 32),
+    fill: (v) => typeof v === "boolean",
+    points: (v) => Array.isArray(v) && v.length <= 20_000 && v.every(isNum),
+    text: (v) => isStr(v, 5_000),
+    fontSize: isNum,
+};
+const REQUIRED_PROPS = ["x", "y", "w", "h", "z", "strokeWidth", "stroke", "fill"];
 
 function validShape(s: unknown): s is Shape {
     if (typeof s !== "object" || s === null) return false;
     const o = s as Record<string, unknown>;
-    return (
-        isStr(o.id, 64) &&
-        typeof o.type === "string" &&
-        SHAPE_TYPES.has(o.type) &&
-        isNum(o.x) && isNum(o.y) && isNum(o.w) && isNum(o.h) && isNum(o.z) &&
-        isNum(o.strokeWidth) &&
-        isStr(o.stroke, 32) &&
-        typeof o.fill === "boolean" &&
-        (o.points === undefined || (Array.isArray(o.points) && o.points.length <= 20_000 && o.points.every(isNum))) &&
-        (o.text === undefined || isStr(o.text, 5_000)) &&
-        (o.fontSize === undefined || isNum(o.fontSize))
-    );
+    if (!isId(o.id) || typeof o.type !== "string" || !SHAPE_TYPES.has(o.type)) return false;
+    if (!REQUIRED_PROPS.every((k) => k in o)) return false;
+    return Object.entries(o).every(([k, v]) => k === "id" || k === "type" || v === undefined || PROP_CHECKS[k]?.(v));
+}
+
+function validOp(op: unknown): op is Op {
+    if (typeof op !== "object" || op === null) return false;
+    const o = op as Record<string, unknown>;
+    switch (o.k) {
+        case "put":
+            return validShape(o.shape);
+        case "set": {
+            if (!isId(o.id) || typeof o.props !== "object" || o.props === null || Array.isArray(o.props)) return false;
+            return Object.entries(o.props).every(([k, v]) => PROP_CHECKS[k]?.(v) ?? false);
+        }
+        case "del":
+            return isId(o.id);
+        default:
+            return false;
+    }
 }
 
 function validUser(u: unknown): u is User {
@@ -168,15 +334,12 @@ function parse(raw: string): ClientMessage | null {
     const o = m as Record<string, unknown>;
     switch (o.t) {
         case "join":
-            return typeof o.board === "string" && BOARD_ID.test(o.board) && validUser(o.user)
+            return typeof o.board === "string" && BOARD_ID.test(o.board) && validUser(o.user) && isId(o.session)
                 ? (o as ClientMessage)
                 : null;
-        case "put":
-            return Array.isArray(o.shapes) && o.shapes.length <= MAX_SHAPES_PER_MESSAGE && o.shapes.every(validShape)
-                ? (o as ClientMessage)
-                : null;
-        case "del":
-            return Array.isArray(o.ids) && o.ids.length <= MAX_SHAPES_PER_MESSAGE && o.ids.every((i) => isStr(i, 64))
+        case "ops":
+            return Number.isSafeInteger(o.batch) && (o.batch as number) > 0 &&
+                Array.isArray(o.ops) && o.ops.length <= MAX_OPS_PER_BATCH && o.ops.every(validOp)
                 ? (o as ClientMessage)
                 : null;
         case "cursor":
@@ -188,68 +351,120 @@ function parse(raw: string): ClientMessage | null {
     }
 }
 
-// ---------------------------------------------------------------- connections
+// ---------------------------------------------------------------- the server
 
-async function handle(client: Client, msg: ClientMessage): Promise<void> {
-    if (msg.t === "ping") return send(client, { t: "pong" });
+type Client = {
+    id: string;
+    socket: WebSocket;
+    board: string | null;
+    user: User | null;
+    session: string | null;
+    /** Board events that arrived before this client's snapshot was sent. */
+    early: Applied[] | null;
+    /** The snapshot's position: earlier events are already in it. */
+    snapSeq: number;
+};
 
-    if (msg.t === "join") {
-        if (client.board) return; // one board per connection
-        client.board = msg.board;
-        client.user = msg.user;
-        let room = rooms.get(msg.board);
-        if (!room) rooms.set(msg.board, (room = new Set()));
-        room.add(client);
-        send(client, { t: "snapshot", shapes: await backend.load(msg.board) });
-        return;
+export function createSyncServer(options: { redisUrl?: string } = {}): http.Server {
+    const instance = randomUUID();
+    const rooms = new Map<string, Set<Client>>();
+
+    const send = (client: Client, msg: ServerMessage) => {
+        if (client.socket.readyState === WebSocket.OPEN) client.socket.send(JSON.stringify(msg));
+    };
+
+    const deliverApplied = (c: Client, e: Applied) => {
+        // By session, not socket: a batch sent before a reconnect is acked on the new socket.
+        if (e.session === c.session) send(c, { t: "ack", batch: e.batch });
+        else if (e.seq > c.snapSeq && e.ops.length) send(c, { t: "ops", ops: e.ops, from: e.from });
+    };
+
+    const deliverPresence = (board: string, msg: ServerMessage, exceptSocket: string) => {
+        const room = rooms.get(board);
+        if (room) for (const c of room) if (c.id !== exceptSocket) send(c, msg);
+    };
+
+    const events: StoreEvents = {
+        applied(e) {
+            const room = rooms.get(e.board);
+            if (!room) return;
+            for (const c of room) {
+                if (c.early) c.early.push(e);
+                else deliverApplied(c, e);
+            }
+        },
+        presence: (p) => deliverPresence(p.board, p.msg, p.exceptSocket),
+    };
+    const store = options.redisUrl ? redisStore(options.redisUrl, instance, events) : memoryStore(events);
+
+    const presence = (board: string, msg: ServerMessage, exceptSocket: string) => {
+        deliverPresence(board, msg, exceptSocket);
+        store.publishPresence({ origin: instance, board, msg, exceptSocket });
+    };
+
+    async function handle(client: Client, msg: ClientMessage): Promise<void> {
+        if (msg.t === "ping") return send(client, { t: "pong" });
+
+        if (msg.t === "join") {
+            if (client.board) return; // one board per connection
+            client.board = msg.board;
+            client.user = msg.user;
+            client.session = msg.session;
+            client.early = [];
+            let room = rooms.get(msg.board);
+            if (!room) rooms.set(msg.board, (room = new Set()));
+            room.add(client); // before loading, so no event between the two is missed
+            const snap = await store.load(msg.board, msg.session);
+            client.snapSeq = snap.seq;
+            send(client, { t: "snapshot", shapes: snap.shapes, acked: snap.acked });
+            const early = client.early;
+            client.early = null;
+            for (const e of early) deliverApplied(client, e);
+            return;
+        }
+
+        const { board, user, session } = client;
+        if (!board || !user || !session || client.early) return;
+
+        if (msg.t === "ops") await store.apply(board, session, msg.batch, msg.ops, user.id);
+        else if (msg.t === "cursor") presence(board, { t: "cursor", user, x: msg.x, y: msg.y }, client.id);
     }
 
-    const { board, user } = client;
-    if (!board || !user) return;
+    const server = http.createServer((_req, res) => {
+        res.writeHead(426, { "content-type": "text/plain" });
+        res.end("WebSocket endpoint. Connect with ws(s)://…/api/ws\n");
+    });
 
-    switch (msg.t) {
-        case "put":
-            await backend.put(board, msg.shapes);
-            broadcast(board, { t: "put", shapes: msg.shapes, from: user.id }, client.id);
-            break;
-        case "del":
-            await backend.del(board, msg.ids);
-            broadcast(board, { t: "del", ids: msg.ids, from: user.id }, client.id);
-            break;
-        case "cursor":
-            broadcast(board, { t: "cursor", user, x: msg.x, y: msg.y }, client.id);
-            break;
-    }
+    const wss = new WebSocketServer({ server, maxPayload: 2 * 1024 * 1024 });
+
+    wss.on("connection", (socket) => {
+        const client: Client = { id: randomUUID(), socket, board: null, user: null, session: null, early: null, snapSeq: 0 };
+        // Messages are handled one at a time per socket, so a batch can't overtake the join.
+        let queue = Promise.resolve();
+
+        socket.on("message", (data) => {
+            const msg = parse(data.toString());
+            if (!msg) return;
+            queue = queue.then(() => handle(client, msg)).catch((e) => console.error("[ws]", e));
+        });
+
+        socket.on("close", () => {
+            const { board, user } = client;
+            if (!board) return;
+            const room = rooms.get(board);
+            room?.delete(client);
+            if (room && room.size === 0) rooms.delete(board);
+            if (user) presence(board, { t: "leave", userId: user.id }, client.id);
+        });
+
+        socket.on("error", () => socket.terminate());
+    });
+
+    server.on("close", () => {
+        for (const c of wss.clients) c.terminate();
+        store.close();
+    });
+    return server;
 }
 
-const server = http.createServer((_req, res) => {
-    res.writeHead(426, { "content-type": "text/plain" });
-    res.end("WebSocket endpoint. Connect with ws(s)://…/api/ws\n");
-});
-
-const wss = new WebSocketServer({ server, maxPayload: 2 * 1024 * 1024 });
-
-wss.on("connection", (socket) => {
-    const client: Client = { id: randomUUID(), socket, board: null, user: null };
-    // Messages are handled one at a time per socket, so a snapshot can't overtake a put.
-    let queue = Promise.resolve();
-
-    socket.on("message", (data) => {
-        const msg = parse(data.toString());
-        if (!msg) return;
-        queue = queue.then(() => handle(client, msg)).catch((e) => console.error("[ws]", e));
-    });
-
-    socket.on("close", () => {
-        const { board, user } = client;
-        if (!board) return;
-        const room = rooms.get(board);
-        room?.delete(client);
-        if (room && room.size === 0) rooms.delete(board);
-        if (user) broadcast(board, { t: "leave", userId: user.id }, client.id);
-    });
-
-    socket.on("error", () => socket.terminate());
-});
-
-export default server;
+export default createSyncServer({ redisUrl: process.env.REDIS_URL ?? process.env.KV_URL });

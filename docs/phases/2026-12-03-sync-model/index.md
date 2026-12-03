@@ -4,7 +4,7 @@ started: 2026-12-03
 updated: 2026-12-03
 backlog:
 issue: 15
-status: brainstorm
+status: reconcile
 ---
 
 # sync-model

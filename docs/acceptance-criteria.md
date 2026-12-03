@@ -27,3 +27,9 @@ For anything touching shared board state, include what a *second* user sees.
 7. Undo only restores the acting user's erases and never removes a collaborator's newer shapes.
 8. After a reload, erased shapes stay gone.
 - Erasing part of a pen stroke, splitting it in two. @undefined
+
+## b-20261203-002 — verify-sync-on-vercel
+
+1. User can open one deployed board in two browsers, move and recolour the same shape at once, and both end up showing the same, with both edits kept.
+2. User can keep a board open past a socket reconnect (300 s on Vercel) and lose no edit made around it.
+3. User can open a board saved before this change and see its shapes.

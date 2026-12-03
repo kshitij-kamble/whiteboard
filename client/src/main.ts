@@ -1,7 +1,7 @@
 // Wiring only: creates the pieces and connects them.
 
 import { screenToWorld, zoomAt, type Camera, type Point } from "./camera.ts";
-import { createDoc, type Outgoing } from "./doc.ts";
+import { createDoc } from "./doc.ts";
 import { attachInput } from "./input.ts";
 import { connect, type Status } from "./net.ts";
 import { createFrameScheduler, render } from "./render.ts";
@@ -74,49 +74,38 @@ const viewport = createViewport(canvas, invalidate);
 
 // ---------------------------------------------------------------- sync
 
-/** Outgoing edits, coalesced per shape and flushed every 40 ms: a drag sends ~25 messages/s, not one per pointermove. */
-const outPut = new Map<string, Shape>();
-const outDel = new Set<string>();
+/** New on every page load: the server deduplicates our batches by it (ADR 0004). */
+const session = crypto.randomUUID();
+
+/** Unsent edits are merged per shape in the doc and flushed every 40 ms: a drag sends ~25 batches/s, not one per pointermove. */
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
-function queue(out: Outgoing) {
-    for (const s of out.put) {
-        outDel.delete(s.id);
-        outPut.set(s.id, s);
-    }
-    for (const id of out.del) {
-        outPut.delete(id);
-        outDel.add(id);
-    }
-    flushTimer ??= setTimeout(flush, 40);
-}
-
-function flush() {
-    flushTimer = undefined;
-    const put = [...outPut.values()];
-    const del = [...outDel];
-    outPut.clear();
-    outDel.clear();
-    for (let i = 0; i < put.length; i += 400) conn.send({ t: "put", shapes: put.slice(i, i + 400) });
-    for (let i = 0; i < del.length; i += 400) conn.send({ t: "del", ids: del.slice(i, i + 400) });
-}
-
-const doc = createDoc(queue, invalidate);
+const doc = createDoc({
+    send: (batch, ops) => conn.send({ t: "ops", batch, ops }),
+    changed: invalidate,
+    unsent() {
+        flushTimer ??= setTimeout(() => {
+            flushTimer = undefined;
+            doc.flush();
+        }, 40);
+    },
+});
 
 let status: Status = "connecting";
 const conn = connect(
     board,
+    session,
     user,
     (msg) => {
         switch (msg.t) {
             case "snapshot":
-                doc.load(msg.shapes);
+                doc.load(msg.shapes, msg.acked);
                 break;
-            case "put":
-                doc.applyRemote(msg.shapes, []);
+            case "ops":
+                doc.receive(msg.ops);
                 break;
-            case "del":
-                doc.applyRemote([], msg.ids);
+            case "ack":
+                doc.ack(msg.batch);
                 break;
             case "cursor":
                 cursors.set(msg.user.id, { user: msg.user, x: msg.x, y: msg.y, seen: Date.now() });
