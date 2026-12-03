@@ -2,6 +2,8 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-03 — Arc sync-model: naive sync broken, 8 failures recorded (3 diverge, 4 lose edits, 20/20 across instances); brainstorm entered
+- 2026-12-03 — Arc sync-model started (#15), in ideate
 - 2026-12-02 — Arc canvas-camera: manual checks 1–6 pass in Chrome and Firefox; criterion 8 remains
 - 2026-12-02 — Backlog b-20261202-001 done (#8): grid lines snapped to device pixels
 - 2026-12-02 — Backlog b-20261202-001 added (#8): grid lines soft at fractional pixel ratios
