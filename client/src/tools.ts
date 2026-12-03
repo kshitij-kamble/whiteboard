@@ -12,6 +12,7 @@ import {
     moveShape,
     newId,
     shapeBounds,
+    shapesAlongPath,
     topHit,
     TEXT_FONT_FAMILY,
     TEXT_LINE_HEIGHT,
@@ -19,7 +20,7 @@ import {
 } from "./shapes.ts";
 import type { Shape } from "../../shared/protocol.ts";
 
-export type ToolName = "select" | "pen" | "rect" | "ellipse" | "arrow" | "text";
+export type ToolName = "select" | "pen" | "rect" | "ellipse" | "arrow" | "text" | "eraser";
 
 export type Style = {
     stroke: string;
@@ -34,6 +35,8 @@ export type ToolState = {
     marquee: Bounds | null;
     /** A text shape hidden while its editor is open. */
     editing: string | null;
+    /** Shapes the eraser has touched in the current drag; drawn faded, deleted on release. */
+    erasing: Set<string>;
 };
 
 export type ToolDeps = {
@@ -71,7 +74,8 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
     type Gesture =
         | { kind: "draw"; pointerId: number; start: Point; shape: Shape }
         | { kind: "move"; pointerId: number; start: Point; originals: Map<string, Shape>; moved: boolean }
-        | { kind: "marquee"; pointerId: number; start: Point; base: Set<string> };
+        | { kind: "marquee"; pointerId: number; start: Point; base: Set<string> }
+        | { kind: "erase"; pointerId: number; last: Point };
 
     let gesture: Gesture | null = null;
 
@@ -160,6 +164,18 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
         deps.invalidate();
     };
 
+    // ------------------------------------------------------------ eraser
+
+    const markErased = (a: Point, b: Point) => {
+        let added = false;
+        for (const s of shapesAlongPath(doc.ordered(), a, b, HIT_PX / deps.camera().zoom)) {
+            if (state.erasing.has(s.id)) continue;
+            state.erasing.add(s.id);
+            added = true;
+        }
+        if (added) deps.invalidate();
+    };
+
     // ------------------------------------------------------------ pointer handlers
 
     const onPointerDown = (event: PointerEvent) => {
@@ -182,6 +198,15 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
         }
 
         canvas.setPointerCapture(event.pointerId);
+
+        if (tool === "eraser") {
+            // Mark now, delete on release: one undo step and one message for the whole drag,
+            // and a remote client never sees half an erase.
+            state.erasing.clear();
+            gesture = { kind: "erase", pointerId: event.pointerId, last: p };
+            markErased(p, p);
+            return;
+        }
 
         if (tool === "select") {
             const hit = topHit(doc.ordered(), p, HIT_PX / camera.zoom);
@@ -253,6 +278,12 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
             return;
         }
 
+        if (gesture.kind === "erase") {
+            markErased(gesture.last, p);
+            gesture.last = p;
+            return;
+        }
+
         if (gesture.kind === "move") {
             const dx = p.x - gesture.start.x, dy = p.y - gesture.start.y;
             if (!gesture.moved && Math.hypot(dx, dy) * zoom < 2) return;
@@ -300,6 +331,11 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
                 if (cancelled) doc.preview([...g.originals.values()]);
                 else doc.commit(moved, [], new Map([...g.originals].map(([id, s]) => [id, s])));
             }
+        } else if (g.kind === "erase") {
+            // Someone else may have deleted a marked shape meanwhile: only erase what's still here.
+            const ids = [...state.erasing].filter((id) => doc.get(id));
+            state.erasing.clear();
+            if (!cancelled && ids.length) doc.commit([], ids);
         } else {
             state.marquee = null;
         }

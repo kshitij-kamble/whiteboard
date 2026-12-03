@@ -37,6 +37,13 @@
             canvas[data-tool="text"] {
                 cursor: text;
             }
+            canvas[data-tool="eraser"] {
+                /* A hollow circle about the size of the hit area (HIT_PX in tools.ts). */
+                cursor:
+                    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='white' stroke='%231e1e1e' stroke-width='1.5'/%3E%3C/svg%3E")
+                        8 8,
+                    crosshair;
+            }
 
             .bar {
                 position: fixed;
@@ -225,6 +232,9 @@
             </button>
             <button data-tool="text" title="Text (T)" aria-label="Text">
                 <svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
+            </button>
+            <button data-tool="eraser" title="Eraser (E)" aria-label="Eraser">
+                <svg viewBox="0 0 24 24"><path d="M8 20h12M8.5 20L3.7 15.2a1.5 1.5 0 010-2.1L13 3.8a1.5 1.5 0 012.1 0l5.1 5.1a1.5 1.5 0 010 2.1L11 20" /><path d="M8.5 9.3l6.2 6.2" /></svg>
             </button>
             <span class="sep"></span>
             <button data-color="#1e1e1e" title="Black" aria-label="Black"></button>

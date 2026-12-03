@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hitTest, shapeBounds, topHit } from "./shapes.ts";
+import { hitTest, shapeBounds, shapesAlongPath, topHit } from "./shapes.ts";
 import type { Shape } from "../../shared/protocol.ts";
 
 const base = { stroke: "#000000", fill: false, strokeWidth: 2, z: 0 } as const;
@@ -36,5 +36,24 @@ describe("hitTest", () => {
         const a = { ...rect, id: "1", fill: true };
         const b = { ...rect, id: "2", fill: true };
         expect(topHit([a, b], { x: 75, y: 120 }, 4)?.id).toBe("2");
+    });
+});
+
+describe("shapesAlongPath", () => {
+    const ids = (shapes: Shape[]) => shapes.map((x) => x.id).sort();
+
+    test("a single point (a click) erases what it touches", () => {
+        expect(ids(shapesAlongPath([arrow, rect], { x: 50, y: 0 }, { x: 50, y: 0 }, 4))).toEqual(["a"]);
+    });
+    test("a fast segment catches a shape between its ends", () => {
+        // Both ends are far from the arrow at y=0; the segment crosses it.
+        expect(ids(shapesAlongPath([arrow], { x: 50, y: -40 }, { x: 50, y: 40 }, 2))).toEqual(["a"]);
+    });
+    test("passing through an outlined rect's empty middle misses it", () => {
+        expect(ids(shapesAlongPath([rect], { x: 70, y: 115 }, { x: 80, y: 125 }, 2))).toEqual([]);
+    });
+    test("touching several shapes returns all of them, once each", () => {
+        const pen2 = { ...pen, id: "p2", x: 40 };
+        expect(ids(shapesAlongPath([arrow, pen, pen2], { x: 0, y: 0 }, { x: 60, y: 20 }, 3))).toEqual(["a", "p", "p2"]);
     });
 });
