@@ -2,6 +2,7 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-07 — Arc identity: reconciled, done (#21); criteria 1–5 met; backlog #23 display name, #24 sign out everywhere, #25 rate-limit sign-in
 - 2026-12-07 — ADR 0005 accepted: Identify users by hand-built OAuth sign-in with server sessions in Redis
 - 2026-12-07 — Backlog b-20261207-001 added (#19): rooms with owner, invites and roles
 - 2026-12-07 — Backlog b-20261203-002 done (#16): new sync verified on Vercel + Upstash across two live instances

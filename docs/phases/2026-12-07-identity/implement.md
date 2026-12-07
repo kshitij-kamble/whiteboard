@@ -58,6 +58,43 @@ _Entered 2026-12-07._
   two-browser and second-device checks (prep §6), and on a preview deploy, that
   the rewrites reach `/api/me`.
 
+## Checks after merge (2026-12-07)
+
+- **Redis tests:** with Redis 7 in Docker, `npm run test:run` gives 114 pass
+  and 0 skipped. Without Redis it's 99 pass and 15 skipped. "100 pass" above
+  was off by one.
+- **Redis auth store, directly** (scratch script against local Redis, because
+  the suite runs these parts only in memory):
+  - The sign-in `state` has a 10-minute TTL and works only once (`GETDEL`).
+  - One uid per `provider:subject`. Two racing first sign-ins get the same uid.
+    The name is refreshed on each sign-in and `created` is kept.
+  - Only the token's hash is a key. The TTL is the 30-day idle limit, and use
+    after more than an hour slides it back.
+  - A session past the idle TTL or the 90-day cap is refused.
+  - Sign-out deletes the session and publishes its hash on `wb:revoke`.
+  - All pass.
+- **Manual, localhost (Chrome, two tabs, same account):**
+  - Signed out: the sign-in screen, not the board.
+  - GitHub sign-in returns to the same `?b=` board.
+  - The second tab is signed in and has the board. Edits sync live.
+  - Reload keeps you signed in, with the shapes.
+  - Sign out in one tab gives the other tab "You've been signed out". Afterwards
+    `/api/me` returns 401.
+- **Manual, production:**
+  - Already signed in from an earlier visit, so a real sign-in on the Redis
+    store worked.
+  - The cookie is `HttpOnly` (not visible to JS).
+  - Two tabs sync live, and reload keeps you signed in.
+  - Sign out in one tab closes the other tab's board with the signed-out
+    screen. That's `wb:revoke` across Vercel instances.
+  - Signing in again gives the same name and cursor colour. The colour is
+    derived from the uid, so it's the same user.
+- **Second device (production):** done by the user. The same GitHub account
+  on another device signs in as the same user.
+- **Not checked:** a second *person* in a browser. Two different users
+  syncing is covered by `server/sync.test.ts` (memory and two Redis
+  instances), but not by hand.
+
 ## Notes
 
 - `.env` with `GOOGLE_CLIENT_ID=...` counts as "keys set", so the Google
