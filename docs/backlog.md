@@ -35,7 +35,7 @@ out of scope.
 
 ## verify-sync-on-vercel  <!-- id: b-20261203-002 -->
 - **tag:** spike
-- **status:** open
+- **status:** done — Upstash runs the Lua scripts and PUBLISH; two live Vercel instances converged; move+recolour kept both; edits survive the 300 s close (which drops every socket on an instance at once). No pre-change board exists in production, so AC 3 rests on the local migration test
 - **created:** 2026-12-03
 - **linked-phase:** 2026-12-03-sync-model
 - **issue:** #16

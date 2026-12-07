@@ -13,7 +13,7 @@ _Entered 2026-12-03._
 | 5. Per-person undo | **Met.** Row 4 and the manual check: undo kept the other person's colour. |
 | 6. Invisible reconnect | **Met.** Rows 6 and 9; dedup proven by mutation. |
 | 7. Local edits instant | **Met.** Pending is shown at once; the doc test checks no flicker. |
-| 8. Both server setups | **Met locally:** every case runs against memory and two Redis instances (watchers diverged 20/20 before). **Production Redis not yet checked.** |
+| 8. Both server setups | **Met.** Every case runs against memory and two Redis instances locally (watchers diverged 20/20 before). In production (Upstash, #16): two live Vercel instances converged, and state survived an instance shutting down. See implement.md, "Production check". |
 | 9. Failures tested | **Met.** Every break-it row is a test. |
 | 10. User can explain it | **Open: the user's.** |
 
@@ -46,7 +46,7 @@ been right and the tools would still have lost edits.
 ## Punted
 
 - Verify the deployed version with production Redis and two browsers →
-  backlog.
+  backlog (#16). Done 2026-12-07.
 - Character-level merging of concurrent text edits: out of scope by ideate,
   stays out until it hurts.
 

@@ -2,6 +2,7 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-07 — Backlog b-20261203-002 done (#16): new sync verified on Vercel + Upstash across two live instances
 - 2026-12-03 — Backlog b-20261203-002 added (#16): check the new sync on Vercel
 - 2026-12-03 — Arc sync-model: implemented and reconciled; 9 break-it rows pass on memory and two Redis instances; criterion 10 (user explains) and production check (#16) remain
 - 2026-12-03 — ADR 0004 accepted: Sync by server-ordered, per-property last-writer-wins

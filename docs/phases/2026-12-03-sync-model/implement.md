@@ -61,11 +61,33 @@ Chrome, two tabs on one board, `REDIS_URL=redis://localhost:6379`:
   still red.
 - No console errors in either tab, including over a fresh page load.
 
+## Production check (2026-12-07, #16)
+
+Deployed `main` at `interactive-whiteboard-beta.vercel.app`, Redis from Upstash
+(Vercel Marketplace). Upstash's docs confirm `EVAL`/`EVALSHA` and `SUBSCRIBE`
+over TCP with ioredis, but say nothing about `PUBLISH` inside a script or
+multi-key scripts, so those were checked by running them. Probes were throwaway
+Node scripts speaking the wire protocol, each on a fresh board.
+
+| Check | Result |
+|---|---|
+| Lua + `PUBLISH` in a script | Works: the server sends acks only after hearing its own batch back on the subscription, and every batch was acked. |
+| 6 sockets, 30 rounds of conflicting sets, puts and deletes | All 6 equal a fresh snapshot (~160 shapes), 6 runs out of 6. A put reaches all sockets in ~225 ms. |
+| Batch sent just before the socket drops | Acked once by the reconnect snapshot (`acked` = that batch), then edits flow again. |
+| Move and recolour the same shape at once (AC 1) | 25 rounds × 4 clients incl. a fresh join: moved **and** red every time. |
+| State in Redis, not instance memory | Boards written by an instance read back with the same shape counts (161, 159) after that instance was shut down. |
+| Two live instances at once | Two waves of sockets opened 150 s apart closed at 315 s and 466 s, so they were on different instances. Both waves saw both waves' shapes and agreed after 120 conflicting sets. |
+| 300 s limit (AC 2) | Vercel closes **every socket on an instance at once** (code 1006, ~300 s after the instance started, not per socket). Reconnect, edit, converge: pass. |
+| Two Chrome tabs | Draw in A shows in B with A's cursor; move in B, reload A: moved. No console errors. |
+| Old-format board (AC 3) | **Not checkable:** no board from before the change exists in production. Covered only by the local migration test. |
+
+The first two-wave run reported a divergence. It was the probe's bug: it
+never applied its own batches on ack, so each client lacked its own last
+write. Fixed the probe, re-ran, passed. A probe is code too; a failure in
+one is a reason to check the probe before the server.
+
 ## Not verified
 
-- **Production Redis on Vercel.** Tested against Redis 8 in Docker only. The
-  scripts use `EVAL` and `PUBLISH` inside a script. Whatever `REDIS_URL` points
-  to in production must support both, and the first deploy must be checked
-  with two browsers before trusting it.
+- **Old-format boards in production.** None exist there; see above.
 - **Merging with the eraser PR (#14).** Both change `tools.ts`, in different
   places; expect a small merge.
