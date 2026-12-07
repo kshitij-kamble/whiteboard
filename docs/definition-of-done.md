@@ -25,3 +25,12 @@ the item's own section. An unmet gate blocks `done`.
 - [ ] Unit tests for the hit test: an eraser path against each shape type, including thin pen strokes and arrows at different zoom levels.
 - [ ] Unit test showing one drag produces a single undo entry.
 - [ ] Two-browser check: erase in one, it disappears in the other, and it stays gone after a reload.
+
+## b-20261207-001 — rooms-and-invites  (`feature`)
+
+- [ ] ADR for identity and room access (accounts vs invite tokens, where membership lives).
+- [ ] Server tests: a non-member's join is refused, and a view-only member's ops are refused, on both the memory and Redis stores.
+- [ ] Two-browser check with an owner plus an editor plus a viewer, and after a reload.
+- [ ] Removed member's live socket is cut off (tested).
+- [ ] Existing `?b=` boards: what happens to them is decided and documented (for example, they become rooms with no owner, or are claimed by whoever opens them first).
+- [ ] No secrets in the public repo; invite links/tokens can't be guessed.
