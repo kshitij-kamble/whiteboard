@@ -2,6 +2,7 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-07 — ADR 0005 accepted: Identify users by hand-built OAuth sign-in with server sessions in Redis
 - 2026-12-07 — Backlog b-20261207-001 added (#19): rooms with owner, invites and roles
 - 2026-12-07 — Backlog b-20261203-002 done (#16): new sync verified on Vercel + Upstash across two live instances
 - 2026-12-03 — Backlog b-20261203-002 added (#16): check the new sync on Vercel

@@ -6,19 +6,22 @@
 
 | Topic | Phase | Updated | Backlog |
 |---|---|---|---|
+| [identity](phases/2026-12-07-identity/index.md) | align | 2026-12-07 |  |
+| [rooms-and-invites](phases/2026-12-07-rooms-and-invites/index.md) | ideate | 2026-12-07 | b-20261207-001 |
 | [sync-model](phases/2026-12-03-sync-model/index.md) | reconcile | 2026-12-03 |  |
 | [canvas-camera](phases/2026-10-15-canvas-camera/index.md) | implement | 2026-10-18 |  |
 
 ## Backlog
 
-open: 1 · in-progress: 0 · done: 3 · dropped: 0
+open: 0 · in-progress: 1 · done: 3 · dropped: 0
 
-**Open**
+**In progress**
 
-- `b-20261207-001` **Create rooms and invite collaborators** (feature) #19
+- `b-20261207-001` **Create rooms and invite collaborators** (feature) #19 → 2026-12-07-rooms-and-invites
 
 ## Recent decisions
 
+- [0005. Identify users by hand-built OAuth sign-in with server sessions in Redis](adr/0005-oauth-sign-in-with-server-sessions.md) — accepted
 - [0004. Sync by server-ordered, per-property last-writer-wins](adr/0004-server-ordered-per-property-sync.md) — accepted
 - [0003. Run the sync server on Node with `ws`](adr/0003-node-ws-server.md) — accepted
 - [0002. Render the board with Canvas 2D](adr/0002-canvas-2d-rendering.md) — accepted
@@ -26,6 +29,7 @@ open: 1 · in-progress: 0 · done: 3 · dropped: 0
 
 ## Recent activity
 
+- 2026-12-07 — ADR 0005 accepted: Identify users by hand-built OAuth sign-in with server sessions in Redis
 - 2026-12-07 — Backlog b-20261207-001 added (#19): rooms with owner, invites and roles
 - 2026-12-07 — Backlog b-20261203-002 done (#16): new sync verified on Vercel + Upstash across two live instances
 - 2026-12-03 — Backlog b-20261203-002 added (#16): check the new sync on Vercel
@@ -35,4 +39,3 @@ open: 1 · in-progress: 0 · done: 3 · dropped: 0
 - 2026-12-03 — Arc sync-model started (#15), in ideate
 - 2026-12-03 — Backlog b-20261203-001 done (#12): eraser tool
 - 2026-12-02 — Arc canvas-camera: manual checks 1–6 pass in Chrome and Firefox; criterion 8 remains
-- 2026-12-02 — Backlog b-20261202-001 done (#8): grid lines snapped to device pixels

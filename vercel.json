@@ -4,6 +4,18 @@
     "buildCommand": "npm run build",
     "outputDirectory": "dist",
     "functions": {
-        "api/ws.ts": { "maxDuration": 300 }
-    }
+        "api/ws.ts": {
+            "maxDuration": 300
+        }
+    },
+    "rewrites": [
+        {
+            "source": "/api/auth/:path*",
+            "destination": "/api/ws?__route=auth/:path*"
+        },
+        {
+            "source": "/api/me",
+            "destination": "/api/ws?__route=me"
+        }
+    ]
 }

@@ -32,11 +32,25 @@ export type Shape = {
     readonly z: number;
 };
 
+/** A person as others on the board see them. Set by the server from the session (ADR 0005). */
 export type User = {
     readonly id: string;
     readonly name: string;
     readonly color: string;
 };
+
+export type ProviderId = "github" | "google";
+
+/** You, as `GET /api/me` returns you. */
+export type Me = User & { readonly avatar: string | null };
+
+/** `GET /api/me`: 200 with `user`, or 401 with `user: null`. `providers`: what you can sign in with here. */
+export type MeResponse = { user: Me | null; providers: ProviderId[] };
+
+/** Close codes: the server turned this socket away. The client shows why and doesn't reconnect. */
+export const CLOSE_SIGNED_OUT = 4401;
+/** Reserved for rooms (#19): signed in, but not allowed on this board. */
+export const CLOSE_NO_ACCESS = 4403;
 
 /** Everything about a shape that `set` may change. */
 export type ShapeProps = Omit<Shape, "id" | "type">;
@@ -55,8 +69,11 @@ export type Op =
     | { k: "del"; id: string };
 
 export type ClientMessage =
-    /** `session` is new on every page load; batch numbers count up from 1 within it. */
-    | { t: "join"; board: string; user: User; session: string }
+    /**
+     * `session` is new on every page load; batch numbers count up from 1 within it.
+     * Who you are comes from your sign-in cookie, never from this message.
+     */
+    | { t: "join"; board: string; session: string }
     | { t: "ops"; batch: number; ops: Op[] }
     | { t: "cursor"; x: number; y: number } // world coordinates
     | { t: "ping" };
