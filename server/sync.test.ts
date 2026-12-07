@@ -9,7 +9,9 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createSyncServer } from "../api/ws.ts";
+import { WebSocket } from "ws";
+import type { AuthConfig } from "../api/_lib/auth.ts";
+import { createSyncServer, type SyncServer } from "../api/ws.ts";
 import { createDoc, type Doc } from "../client/src/doc.ts";
 import type { ClientMessage, Op, ServerMessage, Shape } from "../shared/protocol.ts";
 
@@ -29,6 +31,35 @@ const redisUp = await (async () => {
 
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Plain-http origin, so the session cookie is `sid`. No providers: tests sign in through the store. */
+const AUTH: AuthConfig = { publicOrigin: "http://localhost", keys: {}, fetch: globalThis.fetch };
+const serve = async (opts: { redisUrl?: string } = {}) => {
+    const s = createSyncServer({ ...opts, auth: AUTH });
+    await new Promise<void>((r) => s.listen(0, r));
+    return { server: s, url: `ws://localhost:${(s.address() as AddressInfo).port}/api/ws` };
+};
+
+/** A user with a live session, as the sign-in callback would leave them. Returns the Cookie header. */
+async function signIn(server: SyncServer, subject = randomUUID()): Promise<{ cookie: string; uid: string; token: string }> {
+    const user = await server.auth.upsertUser({ provider: "github", subject, name: "t", email: null, avatar: null });
+    const token = await server.auth.createSession(user.id);
+    return { cookie: `sid=${token}`, uid: user.id, token };
+}
+
+/** What a browser page on the server's own origin sends on the handshake. */
+const headersFor = (url: string, cookie: string | null, origin?: string) => ({
+    origin: origin ?? `http://${new URL(url).host}`,
+    ...(cookie ? { cookie } : {}),
+});
+
+/** Open a socket and report how it was closed, without joining. */
+function closeOf(url: string, cookie: string | null, origin?: string): Promise<{ code: number; reason: string }> {
+    return new Promise((resolve) => {
+        const ws = new WebSocket(url, { headers: headersFor(url, cookie, origin) });
+        ws.on("close", (code, reason) => resolve({ code, reason: reason.toString() }));
+    });
+}
+
 type Client = {
     doc: Doc;
     /** Hold incoming board messages: the client hasn't heard them yet. */
@@ -40,7 +71,7 @@ type Client = {
     close(): void;
 };
 
-async function connect(url: string, board: string): Promise<Client> {
+async function connect(url: string, board: string, cookie: string): Promise<Client> {
     const session = randomUUID();
     let ws!: WebSocket;
     let online = false;
@@ -50,7 +81,7 @@ async function connect(url: string, board: string): Promise<Client> {
         if (m.t === "ack") c.doc.ack(m.batch);
     };
     const open = async () => {
-        ws = new WebSocket(url);
+        ws = new WebSocket(url, { headers: headersFor(url, cookie) });
         const socket = ws;
         let ready!: () => void;
         const loaded = new Promise<void>((r) => (ready = r));
@@ -65,7 +96,7 @@ async function connect(url: string, board: string): Promise<Client> {
             else handle(m);
         };
         await new Promise((r) => (socket.onopen = r));
-        const join: ClientMessage = { t: "join", board, session, user: { id: session, name: "t", color: "#000000" } };
+        const join: ClientMessage = { t: "join", board, session };
         socket.send(JSON.stringify(join));
         await loaded;
     };
@@ -104,8 +135,9 @@ describe.each([
     { mode: "one server, in memory", instances: 1, redis: false },
     { mode: "two instances sharing Redis", instances: 2, redis: true },
 ])("sync: $mode", ({ instances, redis }) => {
-    const servers: ReturnType<typeof createSyncServer>[] = [];
+    const servers: SyncServer[] = [];
     const urls: string[] = [];
+    let cookie = "";
     const open: Client[] = [];
     /** Messages need longer through Redis. */
     const wait = redis ? 120 : 40;
@@ -113,11 +145,12 @@ describe.each([
     beforeAll(async () => {
         if (redis && !redisUp) return;
         for (let i = 0; i < instances; i++) {
-            const s = createSyncServer(redis ? { redisUrl: REDIS_URL } : {});
-            await new Promise<void>((r) => s.listen(0, r));
-            servers.push(s);
-            urls.push(`ws://localhost:${(s.address() as AddressInfo).port}/api/ws`);
+            const { server, url } = await serve(redis ? { redisUrl: REDIS_URL } : {});
+            servers.push(server);
+            urls.push(url);
         }
+        // Sessions live in the shared store, so one sign-in works on every instance.
+        cookie = (await signIn(servers[0]!)).cookie;
     });
     afterAll(async () => {
         for (const c of open) c.close();
@@ -126,7 +159,7 @@ describe.each([
 
     /** A client on instance `i` (round-robin when there are two). */
     const join = async (board: string, i: number) => {
-        const c = await connect(urls[i % urls.length]!, board);
+        const c = await connect(urls[i % urls.length]!, board, cookie);
         open.push(c);
         return c;
     };
@@ -261,9 +294,8 @@ describe.skipIf(!redisUp)("Redis storage", () => {
         const board = `old-${randomUUID().slice(0, 8)}`;
         const r = new Redis(REDIS_URL);
         await r.hset(`wb:board:${board}`, "r", JSON.stringify(rect({ x: 12, points: undefined })));
-        const s = createSyncServer({ redisUrl: REDIS_URL });
-        await new Promise<void>((res) => s.listen(0, res));
-        const c = await connect(`ws://localhost:${(s.address() as AddressInfo).port}/api/ws`, board);
+        const { server: s, url } = await serve({ redisUrl: REDIS_URL });
+        const c = await connect(url, board, (await signIn(s)).cookie);
         expect(c.doc.get("r")).toEqual(rect({ x: 12 }));
         expect(await r.exists(`wb:board:${board}`)).toBe(0);
         c.close();
@@ -273,18 +305,98 @@ describe.skipIf(!redisUp)("Redis storage", () => {
 
     test("values come back exactly as written: no precision lost in Lua", async () => {
         const board = `num-${randomUUID().slice(0, 8)}`;
-        const s = createSyncServer({ redisUrl: REDIS_URL });
-        await new Promise<void>((res) => s.listen(0, res));
-        const url = `ws://localhost:${(s.address() as AddressInfo).port}/api/ws`;
-        const a = await connect(url, board);
+        const { server: s, url } = await serve({ redisUrl: REDIS_URL });
+        const { cookie } = await signIn(s);
+        const a = await connect(url, board, cookie);
         const shape = rect({ x: 0.1 + 0.2, y: -123.45678901234567, type: "pen", points: [0, 0, 1 / 3, 2 / 3] });
         a.doc.commit([shape], []);
         a.doc.flush();
         await tick(150);
-        const reload = await connect(url, board);
+        const reload = await connect(url, board, cookie);
         expect(reload.doc.get("r")).toEqual(shape);
         a.close();
         reload.close();
         s.close();
+    });
+});
+
+// ---------------------------------------------------------------- identity (ADR 0005)
+
+describe.each([
+    { mode: "in memory", redis: false },
+    { mode: "two instances sharing Redis", redis: true },
+])("identity: $mode", ({ redis }) => {
+    const opts = redis ? { redisUrl: REDIS_URL } : {};
+    const t = redis && !redisUp ? test.skip : test;
+    const wait = redis ? 120 : 40;
+
+    t("a socket without a session is closed 4401 before it can join", async () => {
+        const { server, url } = await serve(opts);
+        expect(await closeOf(url, null)).toEqual({ code: 4401, reason: "signed-out" });
+        expect(await closeOf(url, "sid=not-a-real-token")).toEqual({ code: 4401, reason: "signed-out" });
+        server.close();
+    });
+
+    t("a socket from another site is refused even with a valid cookie", async () => {
+        const { server, url } = await serve(opts);
+        const { cookie } = await signIn(server);
+        expect((await closeOf(url, cookie, "https://evil.example")).code).toBe(1008);
+        server.close();
+    });
+
+    t("who sent an edit comes from the session, not from what the client claims", async () => {
+        const { server, url } = await serve(opts);
+        const a = await signIn(server);
+        const b = await signIn(server);
+        const board = `id-${randomUUID().slice(0, 8)}`;
+        const heard: ServerMessage[] = [];
+        const open = (cookie: string, onMsg?: (m: ServerMessage) => void) =>
+            new Promise<WebSocket>((resolve) => {
+                const ws = new WebSocket(url, { headers: headersFor(url, cookie) });
+                ws.on("open", () =>
+                    // A client lying about who it is: `user` isn't part of join any more and is ignored.
+                    ws.send(JSON.stringify({ t: "join", board, session: randomUUID(), user: { id: "mallory", name: "x", color: "#000" } })),
+                );
+                ws.on("message", (raw) => {
+                    const m = JSON.parse(String(raw)) as ServerMessage;
+                    if (m.t === "snapshot") resolve(ws);
+                    else onMsg?.(m);
+                });
+            });
+        const wa = await open(a.cookie);
+        const wb = await open(b.cookie, (m) => heard.push(m));
+        wa.send(JSON.stringify({ t: "ops", batch: 1, ops: [{ k: "put", shape: rect() }] }));
+        wa.send(JSON.stringify({ t: "cursor", x: 1, y: 2 }));
+        await tick(wait);
+        expect(heard.find((m) => m.t === "ops")).toMatchObject({ from: a.uid });
+        expect(heard.find((m) => m.t === "cursor")).toMatchObject({ user: { id: a.uid } });
+        wa.close();
+        wb.close();
+        server.close();
+    });
+
+    t("signing out closes that session's sockets with 4401, on every instance, and no one else's", async () => {
+        const one = await serve(opts);
+        const two = redis ? await serve(opts) : one;
+        const a = await signIn(one.server);
+        const b = await signIn(one.server);
+        const closed: Record<string, number> = {};
+        const open = (name: string, url: string, cookie: string) =>
+            new Promise<WebSocket>((resolve) => {
+                const ws = new WebSocket(url, { headers: headersFor(url, cookie) });
+                ws.on("open", () => resolve(ws));
+                ws.on("close", (code) => (closed[name] = code));
+            });
+        await open("a-here", one.url, a.cookie);
+        await open("a-there", two.url, a.cookie); // the same person in another tab, maybe another instance
+        const wb = await open("b", one.url, b.cookie);
+        await tick(wait);
+        await one.server.auth.deleteSession(a.token);
+        await tick(wait);
+        expect(closed).toEqual({ "a-here": 4401, "a-there": 4401 });
+        expect(await closeOf(one.url, a.cookie)).toMatchObject({ code: 4401 }); // and it can't come back
+        wb.close();
+        one.server.close();
+        if (two !== one) two.server.close();
     });
 });

@@ -7,6 +7,7 @@ import { connect, type Status } from "./net.ts";
 import { createFrameScheduler, render } from "./render.ts";
 import { attachTools, type Style, type ToolName, type ToolState } from "./tools.ts";
 import { createViewport } from "./viewport.ts";
+import { currentMe, showTurnedAway, signOut } from "./signin.ts";
 import { BOARD_ID_PATTERN, type Shape, type User } from "../../shared/protocol.ts";
 
 const canvasEl = document.querySelector<HTMLCanvasElement>("#board");
@@ -30,24 +31,9 @@ function boardId(): string {
     return id;
 }
 
-const CURSOR_COLORS = ["#e5484d", "#f76b15", "#ffb224", "#30a46c", "#12a594", "#0090ff", "#6e56cf", "#d6409f"];
-
-function makeUser(): User {
-    let name = localStorage.getItem("wb:name");
-    if (!name) {
-        name = `Guest ${Math.floor(100 + Math.random() * 900)}`;
-        localStorage.setItem("wb:name", name);
-    }
-    let color = localStorage.getItem("wb:color");
-    if (!color) {
-        color = CURSOR_COLORS[Math.floor(Math.random() * CURSOR_COLORS.length)]!;
-        localStorage.setItem("wb:color", color);
-    }
-    return { id: crypto.randomUUID(), name, color };
-}
-
 const board = boardId();
-let user = makeUser();
+/** From the server (signin.ts): the same name, id and colour on every device. */
+const user: User = currentMe();
 
 // ---------------------------------------------------------------- state
 
@@ -96,7 +82,6 @@ let status: Status = "connecting";
 const conn = connect(
     board,
     session,
-    user,
     (msg) => {
         switch (msg.t) {
             case "snapshot":
@@ -122,6 +107,7 @@ const conn = connect(
         status = s;
         invalidate();
     },
+    showTurnedAway,
 );
 
 // Forget cursors that went quiet (closed laptop, lost connection).
@@ -236,14 +222,7 @@ $("#share").addEventListener("click", async () => {
     setTimeout(() => (label.textContent = "Share"), 1500);
 });
 
-$("#name").addEventListener("click", () => {
-    const next = prompt("Your name", user.name)?.trim().slice(0, 40);
-    if (!next) return;
-    localStorage.setItem("wb:name", next);
-    user = { ...user, name: next };
-    // The server keeps the name from `join`; reload so everyone sees the new one.
-    location.reload();
-});
+$("#signout").addEventListener("click", () => void signOut());
 
 $("#zoom").addEventListener("click", () => {
     const vp = viewport.get();
@@ -266,7 +245,7 @@ function updateChrome() {
     $<HTMLButtonElement>("#redo").disabled = !doc.canRedo();
     $<HTMLButtonElement>("#delete").disabled = toolState.selection.size === 0;
     $("#status").dataset.status = status;
-    $("#status").title = status === "online" ? "Connected" : status === "offline" ? "Offline, reconnecting…" : "Connecting…";
+    $("#status").title = status === "online" ? "Connected" : status === "offline" ? "Offline, reconnecting…" : status === "turned-away" ? "Disconnected" : "Connecting…";
     $("#people").textContent = `${cursors.size + 1} here`;
     $("#name").textContent = user.name;
     $("#name").style.setProperty("--me", user.color);

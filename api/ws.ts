@@ -19,12 +19,26 @@
 // Only `import type` from outside api/: runtime imports there aren't bundled. So the
 // apply rule is written out here twice (memory, Lua) and once in client/src/ops.ts;
 // server/sync.test.ts keeps all three agreeing.
+//
+// Identity (ADR 0005): the same server answers the sign-in routes (api/_lib/auth.ts;
+// vercel.json rewrites them here), so sign-in and sync share one store. A socket is
+// checked once, when it connects: same origin, and a live session. Who it is comes
+// from the session, never from what the client sends.
 
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { Redis } from "ioredis";
 import { WebSocket, WebSocketServer } from "ws";
+import {
+    REVOKE_CHANNEL, configFromEnv, handleHttp, identify, memoryAuthStore, redisAuthStore, sameOrigin, toMe,
+    type AuthConfig, type AuthStore,
+} from "./_lib/auth.ts";
 import type { ClientMessage, Op, ServerMessage, Shape, User } from "../shared/protocol.ts";
+
+// Keep in step with shared/protocol.ts (runtime values can't be imported from there).
+const CLOSE_SIGNED_OUT = 4401;
+/** Not from a page on this site: refused outright (WebSocket "policy violation"). */
+const CLOSE_POLICY = 1008;
 
 const BOARD_ID = /^[A-Za-z0-9_-]{4,64}$/;
 /** Shape ids and sessions: `|` must never appear, it separates id from property in Redis. */
@@ -55,7 +69,12 @@ interface Store {
     close(): void;
 }
 
-type StoreEvents = { applied(e: Applied): void; presence(p: Presence): void };
+type StoreEvents = {
+    applied(e: Applied): void;
+    presence(p: Presence): void;
+    /** A session ended (sign-out): close its sockets. Heard on every instance. */
+    revoked(sessionHash: string): void;
+};
 
 /** The apply rule, on a map. Returns whether the op changed anything. */
 function applyToMap(shapes: Map<string, Shape>, op: Op): boolean {
@@ -188,7 +207,7 @@ type Scripts = {
     wbMigrate(...args: string[]): Promise<unknown>;
 };
 
-function redisStore(url: string, instance: string, on: StoreEvents): Store {
+function redisStore(url: string, instance: string, on: StoreEvents): Store & { redis: Redis } {
     const APPLIED = "wb:applied";
     const PRESENCE = "wb:relay";
     const keys = (b: string) => ({
@@ -205,10 +224,11 @@ function redisStore(url: string, instance: string, on: StoreEvents): Store {
     redis.defineCommand("wbMigrate", { numberOfKeys: 3, lua: MIGRATE_LUA });
     const scripts = redis as unknown as Scripts;
 
-    const subscribed = sub.subscribe(APPLIED, PRESENCE);
+    const subscribed = sub.subscribe(APPLIED, PRESENCE, REVOKE_CHANNEL);
     sub.on("message", (channel, raw) => {
         try {
-            if (channel === APPLIED) on.applied(JSON.parse(raw) as Applied);
+            if (channel === REVOKE_CHANNEL) on.revoked(raw);
+            else if (channel === APPLIED) on.applied(JSON.parse(raw) as Applied);
             else {
                 const p = JSON.parse(raw) as Presence;
                 if (p.origin !== instance) on.presence(p);
@@ -234,6 +254,7 @@ function redisStore(url: string, instance: string, on: StoreEvents): Store {
     };
 
     return {
+        redis,
         async load(board, session) {
             await subscribed; // or an event between this read and the subscription could be missed
             await migrate(board);
@@ -317,12 +338,6 @@ function validOp(op: unknown): op is Op {
     }
 }
 
-function validUser(u: unknown): u is User {
-    if (typeof u !== "object" || u === null) return false;
-    const o = u as Record<string, unknown>;
-    return isStr(o.id, 64) && isStr(o.name, 40) && isStr(o.color, 32);
-}
-
 function parse(raw: string): ClientMessage | null {
     let m: unknown;
     try {
@@ -334,7 +349,7 @@ function parse(raw: string): ClientMessage | null {
     const o = m as Record<string, unknown>;
     switch (o.t) {
         case "join":
-            return typeof o.board === "string" && BOARD_ID.test(o.board) && validUser(o.user) && isId(o.session)
+            return typeof o.board === "string" && BOARD_ID.test(o.board) && isId(o.session)
                 ? (o as ClientMessage)
                 : null;
         case "ops":
@@ -356,6 +371,10 @@ function parse(raw: string): ClientMessage | null {
 type Client = {
     id: string;
     socket: WebSocket;
+    /** Who this is, from the session. Null until checked; unchecked sockets do nothing. */
+    me: User | null;
+    /** The session's hash, so signing out can find this socket. */
+    sessionHash: string | null;
     board: string | null;
     user: User | null;
     session: string | null;
@@ -365,9 +384,13 @@ type Client = {
     snapSeq: number;
 };
 
-export function createSyncServer(options: { redisUrl?: string } = {}): http.Server {
+export type SyncServer = http.Server & { auth: AuthStore };
+
+export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig } = {}): SyncServer {
     const instance = randomUUID();
     const rooms = new Map<string, Set<Client>>();
+    const clients = new Set<Client>();
+    const cfg = options.auth ?? configFromEnv();
 
     const send = (client: Client, msg: ServerMessage) => {
         if (client.socket.readyState === WebSocket.OPEN) client.socket.send(JSON.stringify(msg));
@@ -394,8 +417,20 @@ export function createSyncServer(options: { redisUrl?: string } = {}): http.Serv
             }
         },
         presence: (p) => deliverPresence(p.board, p.msg, p.exceptSocket),
+        revoked(hash) {
+            for (const c of clients) if (c.sessionHash === hash) c.socket.close(CLOSE_SIGNED_OUT, "signed-out");
+        },
     };
-    const store = options.redisUrl ? redisStore(options.redisUrl, instance, events) : memoryStore(events);
+    let store: Store;
+    let auth: AuthStore;
+    if (options.redisUrl) {
+        const r = redisStore(options.redisUrl, instance, events);
+        store = r;
+        auth = redisAuthStore(r.redis);
+    } else {
+        store = memoryStore(events);
+        auth = memoryAuthStore((hash) => events.revoked(hash));
+    }
 
     const presence = (board: string, msg: ServerMessage, exceptSocket: string) => {
         deliverPresence(board, msg, exceptSocket);
@@ -408,7 +443,7 @@ export function createSyncServer(options: { redisUrl?: string } = {}): http.Serv
         if (msg.t === "join") {
             if (client.board) return; // one board per connection
             client.board = msg.board;
-            client.user = msg.user;
+            client.user = client.me;
             client.session = msg.session;
             client.early = [];
             let room = rooms.get(msg.board);
@@ -430,25 +465,53 @@ export function createSyncServer(options: { redisUrl?: string } = {}): http.Serv
         else if (msg.t === "cursor") presence(board, { t: "cursor", user, x: msg.x, y: msg.y }, client.id);
     }
 
-    const server = http.createServer((_req, res) => {
-        res.writeHead(426, { "content-type": "text/plain" });
-        res.end("WebSocket endpoint. Connect with ws(s)://…/api/ws\n");
+    const server = http.createServer((req, res) => {
+        handleHttp(auth, cfg, req, res)
+            .then((handled) => {
+                if (handled) return;
+                res.writeHead(426, { "content-type": "text/plain" });
+                res.end("WebSocket endpoint. Connect with ws(s)://…/api/ws\n");
+            })
+            .catch((e) => {
+                console.error("[http]", e);
+                if (!res.headersSent) res.writeHead(500);
+                res.end();
+            });
     });
 
     const wss = new WebSocketServer({ server, maxPayload: 2 * 1024 * 1024 });
 
-    wss.on("connection", (socket) => {
-        const client: Client = { id: randomUUID(), socket, board: null, user: null, session: null, early: null, snapSeq: 0 };
-        // Messages are handled one at a time per socket, so a batch can't overtake the join.
-        let queue = Promise.resolve();
+    wss.on("connection", (socket, req) => {
+        const client: Client = {
+            id: randomUUID(), socket, me: null, sessionHash: null, board: null, user: null, session: null, early: null, snapSeq: 0,
+        };
+        clients.add(client);
+        // The upgrade is accepted and then closed, not refused: a refused upgrade reaches
+        // the browser as 1006, the same as a network drop, and it would retry forever.
+        const authenticate = async () => {
+            if (!sameOrigin(req)) return socket.close(CLOSE_POLICY, "origin");
+            const who = await identify(auth, cfg, req);
+            if (!who) return socket.close(CLOSE_SIGNED_OUT, "signed-out");
+            const { id, name, color } = toMe(who.user);
+            client.me = { id, name, color };
+            client.sessionHash = who.session.hash;
+        };
+        // Messages are handled one at a time per socket, so a batch can't overtake the
+        // join, and nothing is handled before the socket is checked.
+        let queue: Promise<unknown> = authenticate().catch((e) => {
+            console.error("[auth]", e);
+            socket.close(1011, "error");
+        });
 
         socket.on("message", (data) => {
             const msg = parse(data.toString());
             if (!msg) return;
-            queue = queue.then(() => handle(client, msg)).catch((e) => console.error("[ws]", e));
+            if (socket.readyState !== WebSocket.OPEN) return;
+            queue = queue.then(() => (client.me ? handle(client, msg) : undefined)).catch((e) => console.error("[ws]", e));
         });
 
         socket.on("close", () => {
+            clients.delete(client);
             const { board, user } = client;
             if (!board) return;
             const room = rooms.get(board);
@@ -464,7 +527,7 @@ export function createSyncServer(options: { redisUrl?: string } = {}): http.Serv
         for (const c of wss.clients) c.terminate();
         store.close();
     });
-    return server;
+    return Object.assign(server, { auth });
 }
 
 export default createSyncServer({ redisUrl: process.env.REDIS_URL ?? process.env.KV_URL });

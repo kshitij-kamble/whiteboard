@@ -9,8 +9,8 @@
         "typecheck": "tsc",
         "test": "vitest",
         "test:run": "vitest run",
-        "dev:server": "node --watch server/dev.ts",
-        "start": "node server/dev.ts"
+        "dev:server": "node --env-file-if-exists=.env --watch server/dev.ts",
+        "start": "node --env-file-if-exists=.env server/dev.ts"
     },
     "devDependencies": {
         "@types/node": "^26.6.11",

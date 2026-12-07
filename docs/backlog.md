@@ -49,9 +49,9 @@ converge, including across a socket reconnect (Vercel closes them at 300 s).
 
 ## rooms-and-invites  <!-- id: b-20261207-001 -->
 - **tag:** feature
-- **status:** open
+- **status:** in-progress
 - **created:** 2026-12-07
-- **linked-phase:**
+- **linked-phase:** 2026-12-07-rooms-and-invites
 - **issue:** #19
 - **title:** Create rooms and invite collaborators
 
