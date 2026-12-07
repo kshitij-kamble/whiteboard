@@ -44,3 +44,15 @@ For anything touching shared board state, include what a *second* user sees.
 6. The owner can remove a member. That member's open session loses access without the board breaking for anyone else.
 7. User can see "My rooms" (owned and invited) and reopen any of them, including after a reload or on another device.
 8. Undo affects only the acting user's changes. A view-only member has nothing to undo.
+
+## b-20261207-002 — display-name
+
+1. User can set a display name from the toolbar.
+2. A second user sees the new name on that user's cursor within about 1 s.
+3. The name survives a reload, a new sign-in and a second device.
+
+## b-20261207-003 — sign-out-everywhere
+
+1. User can sign out of every device from one tab.
+2. Every other tab and device shows "You've been signed out" within about 1 s.
+3. Afterwards, no old session cookie can open a board.

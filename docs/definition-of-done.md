@@ -34,3 +34,13 @@ the item's own section. An unmet gate blocks `done`.
 - [ ] Removed member's live socket is cut off (tested).
 - [ ] Existing `?b=` boards: what happens to them is decided and documented (for example, they become rooms with no owner, or are claimed by whoever opens them first).
 - [ ] No secrets in the public repo; invite links/tokens can't be guessed.
+
+## b-20261207-002 — display-name  (`feature`)
+
+- [ ] Server test: a new sign-in doesn't overwrite a chosen name.
+- [ ] Two-browser check: the name changes on the other user's view of the cursor, and stays after a reload.
+
+## b-20261207-003 — sign-out-everywhere  (`feature`)
+
+- [ ] Tests on the memory and Redis stores: every session of the user is deleted and every one of their sockets closes with 4401.
+- [ ] Check by hand on production with two devices.

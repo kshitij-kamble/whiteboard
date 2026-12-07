@@ -6,18 +6,23 @@
 
 | Topic | Phase | Updated | Backlog |
 |---|---|---|---|
-| [identity](phases/2026-12-07-identity/index.md) | align | 2026-12-07 |  |
 | [rooms-and-invites](phases/2026-12-07-rooms-and-invites/index.md) | ideate | 2026-12-07 | b-20261207-001 |
 | [sync-model](phases/2026-12-03-sync-model/index.md) | reconcile | 2026-12-03 |  |
 | [canvas-camera](phases/2026-10-15-canvas-camera/index.md) | implement | 2026-10-18 |  |
 
 ## Backlog
 
-open: 0 · in-progress: 1 · done: 3 · dropped: 0
+open: 3 · in-progress: 1 · done: 3 · dropped: 0
 
 **In progress**
 
 - `b-20261207-001` **Create rooms and invite collaborators** (feature) #19 → 2026-12-07-rooms-and-invites
+
+**Open**
+
+- `b-20261207-002` **Choose a display name** (feature) #23
+- `b-20261207-003` **Sign out of every device** (feature) #24
+- `b-20261207-004` **Rate-limit sign-in routes** (tech-debt) #25
 
 ## Recent decisions
 
@@ -29,6 +34,7 @@ open: 0 · in-progress: 1 · done: 3 · dropped: 0
 
 ## Recent activity
 
+- 2026-12-07 — Arc identity: reconciled, done (#21); criteria 1–5 met; backlog #23 display name, #24 sign out everywhere, #25 rate-limit sign-in
 - 2026-12-07 — ADR 0005 accepted: Identify users by hand-built OAuth sign-in with server sessions in Redis
 - 2026-12-07 — Backlog b-20261207-001 added (#19): rooms with owner, invites and roles
 - 2026-12-07 — Backlog b-20261203-002 done (#16): new sync verified on Vercel + Upstash across two live instances
@@ -38,4 +44,3 @@ open: 0 · in-progress: 1 · done: 3 · dropped: 0
 - 2026-12-03 — Arc sync-model: naive sync broken, 8 failures recorded (3 diverge, 4 lose edits, 20/20 across instances); brainstorm entered
 - 2026-12-03 — Arc sync-model started (#15), in ideate
 - 2026-12-03 — Backlog b-20261203-001 done (#12): eraser tool
-- 2026-12-02 — Arc canvas-camera: manual checks 1–6 pass in Chrome and Firefox; criterion 8 remains

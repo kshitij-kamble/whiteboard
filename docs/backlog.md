@@ -62,3 +62,39 @@ view-only access and can remove them. Only invited people can open the room.
 Each user has a "My rooms" list of the rooms they own or were invited to.
 This needs a notion of who a user is (accounts or signed invite tokens). That
 choice gets an ADR. Boards that already exist must stay reachable.
+
+## display-name  <!-- id: b-20261207-002 -->
+- **tag:** feature
+- **status:** open
+- **created:** 2026-12-07
+- **linked-phase:**
+- **issue:** #23
+- **title:** Choose a display name
+
+Since the identity arc, a user's name comes from GitHub and is refreshed on
+every sign-in, and the old rename button is gone. Let a user set their own
+display name and keep it across sign-ins.
+
+## sign-out-everywhere  <!-- id: b-20261207-003 -->
+- **tag:** feature
+- **status:** open
+- **created:** 2026-12-07
+- **linked-phase:**
+- **issue:** #24
+- **title:** Sign out of every device
+
+Sign-out ends only the current session. Bring back the `wb:usess:<uid>` set
+(dropped in the identity arc) and add a button that deletes all of a user's
+sessions and closes all their sockets through `wb:revoke`.
+
+## rate-limit-sign-in  <!-- id: b-20261207-004 -->
+- **tag:** tech-debt
+- **status:** open
+- **created:** 2026-12-07
+- **linked-phase:**
+- **issue:** #25
+- **title:** Rate-limit sign-in routes
+
+`/api/auth/start` and `/api/auth/callback/:provider` have no limits, and each
+`start` writes a `wb:oauth:<state>` key (10-minute TTL). Limit requests per IP
+in Redis.
