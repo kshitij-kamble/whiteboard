@@ -33,3 +33,14 @@ For anything touching shared board state, include what a *second* user sees.
 1. User can open one deployed board in two browsers, move and recolour the same shape at once, and both end up showing the same, with both edits kept.
 2. User can keep a board open past a socket reconnect (300 s on Vercel) and lose no edit made around it.
 3. User can open a board saved before this change and see its shapes.
+
+## b-20261207-001 — rooms-and-invites
+
+1. User can create a named room from a start page and lands on its canvas as the owner.
+2. User can invite someone to a room with edit or view-only access.
+3. An invited editor can open the room and draw. The owner sees their changes within about 1 s, and the editor sees the owner's.
+4. A view-only member sees every change live but can't change the board: the tools are disabled, and the server rejects their ops.
+5. Someone who wasn't invited, or was removed, can't open the room or read its shapes, even with the URL.
+6. The owner can remove a member. That member's open session loses access without the board breaking for anyone else.
+7. User can see "My rooms" (owned and invited) and reopen any of them, including after a reload or on another device.
+8. Undo affects only the acting user's changes. A view-only member has nothing to undo.

@@ -46,3 +46,19 @@ local instances. The deployed version uses whatever `REDIS_URL` / `KV_URL`
 points to, and the new server runs Lua scripts that call `PUBLISH`. Check
 that the provider supports both, and that two browsers on the deployed board
 converge, including across a socket reconnect (Vercel closes them at 300 s).
+
+## rooms-and-invites  <!-- id: b-20261207-001 -->
+- **tag:** feature
+- **status:** open
+- **created:** 2026-12-07
+- **linked-phase:**
+- **issue:** #19
+- **title:** Create rooms and invite collaborators
+
+Today anyone with a board's `?b=` link can edit it, and opening the site
+silently creates a new board. Add rooms: a start page where a user creates a
+named room and becomes its owner. The owner invites others with edit or
+view-only access and can remove them. Only invited people can open the room.
+Each user has a "My rooms" list of the rooms they own or were invited to.
+This needs a notion of who a user is (accounts or signed invite tokens). That
+choice gets an ADR. Boards that already exist must stay reachable.

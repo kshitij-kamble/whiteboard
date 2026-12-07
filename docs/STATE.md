@@ -11,7 +11,11 @@
 
 ## Backlog
 
-open: 0 · in-progress: 0 · done: 3 · dropped: 0
+open: 1 · in-progress: 0 · done: 3 · dropped: 0
+
+**Open**
+
+- `b-20261207-001` **Create rooms and invite collaborators** (feature) #19
 
 ## Recent decisions
 
@@ -22,6 +26,7 @@ open: 0 · in-progress: 0 · done: 3 · dropped: 0
 
 ## Recent activity
 
+- 2026-12-07 — Backlog b-20261207-001 added (#19): rooms with owner, invites and roles
 - 2026-12-07 — Backlog b-20261203-002 done (#16): new sync verified on Vercel + Upstash across two live instances
 - 2026-12-03 — Backlog b-20261203-002 added (#16): check the new sync on Vercel
 - 2026-12-03 — Arc sync-model: implemented and reconciled; 9 break-it rows pass on memory and two Redis instances; criterion 10 (user explains) and production check (#16) remain
@@ -31,4 +36,3 @@ open: 0 · in-progress: 0 · done: 3 · dropped: 0
 - 2026-12-03 — Backlog b-20261203-001 done (#12): eraser tool
 - 2026-12-02 — Arc canvas-camera: manual checks 1–6 pass in Chrome and Firefox; criterion 8 remains
 - 2026-12-02 — Backlog b-20261202-001 done (#8): grid lines snapped to device pixels
-- 2026-12-02 — Backlog b-20261202-001 added (#8): grid lines soft at fractional pixel ratios
