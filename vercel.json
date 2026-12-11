@@ -16,6 +16,10 @@
         {
             "source": "/api/me",
             "destination": "/api/ws?__route=me"
+        },
+        {
+            "source": "/api/rooms",
+            "destination": "/api/ws?__route=rooms"
         }
     ]
 }

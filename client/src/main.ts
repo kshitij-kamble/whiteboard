@@ -8,7 +8,7 @@ import { createFrameScheduler, render } from "./render.ts";
 import { attachTools, type Style, type ToolName, type ToolState } from "./tools.ts";
 import { createViewport } from "./viewport.ts";
 import { currentMe, showTurnedAway, signOut } from "./signin.ts";
-import { BOARD_ID_PATTERN, type Shape, type User } from "../../shared/protocol.ts";
+import type { Role, Shape, User } from "../../shared/protocol.ts";
 
 const canvasEl = document.querySelector<HTMLCanvasElement>("#board");
 if (!canvasEl) throw new Error('index.html is missing <canvas id="board">');
@@ -21,17 +21,11 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 
 // ---------------------------------------------------------------- board and user
 
-function boardId(): string {
-    const url = new URL(location.href);
-    const fromUrl = url.searchParams.get("b");
-    if (fromUrl && BOARD_ID_PATTERN.test(fromUrl)) return fromUrl;
-    const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    url.searchParams.set("b", id);
-    history.replaceState(null, "", url);
-    return id;
-}
-
-const board = boardId();
+/** The room. boot.ts only loads this module when `?b=` holds a valid id. */
+const board = new URL(location.href).searchParams.get("b")!;
+/** From the snapshot: what the room is called and what we may do in it (ADR 0006). */
+let roomName = "";
+let role: Role | null = null;
 /** From the server (signin.ts): the same name, id and colour on every device. */
 const user: User = currentMe();
 
@@ -85,6 +79,9 @@ const conn = connect(
     (msg) => {
         switch (msg.t) {
             case "snapshot":
+                roomName = msg.room.name;
+                role = msg.role;
+                document.title = `${roomName} · Whiteboard`;
                 doc.load(msg.shapes, msg.acked);
                 break;
             case "ops":
@@ -211,17 +208,6 @@ $("#undo").addEventListener("click", () => doc.undo());
 $("#redo").addEventListener("click", () => doc.redo());
 $("#delete").addEventListener("click", deleteSelection);
 
-$("#share").addEventListener("click", async () => {
-    const label = $("#share");
-    try {
-        await navigator.clipboard.writeText(location.href);
-        label.textContent = "Link copied";
-    } catch {
-        prompt("Copy this link", location.href);
-    }
-    setTimeout(() => (label.textContent = "Share"), 1500);
-});
-
 $("#signout").addEventListener("click", () => void signOut());
 
 $("#zoom").addEventListener("click", () => {
@@ -248,6 +234,8 @@ function updateChrome() {
     $("#status").title = status === "online" ? "Connected" : status === "offline" ? "Offline, reconnecting…" : status === "turned-away" ? "Disconnected" : "Connecting…";
     $("#people").textContent = `${cursors.size + 1} here`;
     $("#name").textContent = user.name;
+    $("#room-name").textContent = roomName;
+    $("#room-name").title = role ? `${roomName} (${role})` : "";
     $("#name").style.setProperty("--me", user.color);
     $("#zoom").textContent = `${Math.round(camera.zoom * 100)}%`;
 }

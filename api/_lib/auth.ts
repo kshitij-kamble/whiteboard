@@ -372,7 +372,7 @@ export const toMe = (u: UserRecord): Me => ({ id: u.id, name: u.name, color: col
 
 // ---------------------------------------------------------------- routes
 
-function send(res: http.ServerResponse, status: number, body?: unknown, headers: http.OutgoingHttpHeaders = {}) {
+export function send(res: http.ServerResponse, status: number, body?: unknown, headers: http.OutgoingHttpHeaders = {}) {
     res.writeHead(status, {
         "cache-control": "no-store",
         ...(body === undefined ? {} : { "content-type": "application/json" }),
