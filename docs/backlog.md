@@ -108,3 +108,7 @@ in Redis.
 Also `POST /api/rooms` (rooms slice 1, align A7): one account can create
 rooms without limit. Cap rooms per user and rate-limit creation, in the same
 limiter.
+
+Also `POST /api/rooms/:id/invites` (rooms slice 2, align A13): each reset
+writes a `wb:invite:<sha>` key that lives 7 days. Cap link creation per room
+in the same limiter.

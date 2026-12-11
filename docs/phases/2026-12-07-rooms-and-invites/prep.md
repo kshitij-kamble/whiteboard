@@ -182,3 +182,218 @@ reconciled.
 
 **Settled in align (P6): (a).** Not in this slice (P5): a cap on room
 creation. It goes into #25 alongside rate-limiting sign-in.
+
+---
+
+# Slice 2: invite an editor
+
+_Prepped 2026-12-12. Slice 1 isn't reconciled yet: its preview-deploy check
+(implement D4) is still open. Under P6 nothing reaches `main` until slice 2 is
+reconciled, so that check moves to the integration branch's preview, which
+covers both slices in one deploy._
+
+**AC covered:** 2 (edit half: the owner invites someone with edit access),
+3 (the invited editor opens the room and draws, and both sides see each
+other's changes within about 1 s), 7 (My rooms, invited half).
+
+**Not in this slice:** view-only links. A viewer link is **refused (400)**
+until slice 3. Without the write-side check in `APPLY_LUA`, a "viewer" could
+still draw. Also not here: removal (slice 4), and a members list.
+
+Branch `kshitij/feat/rooms-invite`, off `kshitij/feat/rooms`, and its PR
+merges back into it (P6).
+
+## 1. Storage
+
+In `api/_lib/rooms.ts`, next to the room keys:
+
+```
+wb:invite:<sha>    hash  room, role, expires (ms)     PEXPIREAT expires
+wb:roominv:<id>    hash  role → sha of the one live link for that role
+```
+
+- **Token:** `newToken()` (256 bits, base64url) from `auth.ts`. Only
+  `hashToken(token)` (SHA-256 hex) is stored. That's ADR 0006: a leaked Redis
+  dump gives away no working links.
+- **Expiry:** `INVITE_TTL_MS = 7 days`. `expires` is stored in the hash *and*
+  set as the key's `PEXPIREAT`. Accept checks `expires > now` itself, so tests
+  can use an injected clock on both stores, and Redis drops the key on its own.
+- **Show once.** The plaintext token exists only in the response that made
+  it. The owner can't see a live link again, only that one exists and when it
+  expires. A lost link means **Reset**, which cuts off only people who haven't
+  accepted yet, because a membership outlives its link. This follows from
+  "stored only as a hash", the same way GitHub shows a new token once.
+- **Reset without deleting the old key.** Making a link is
+  `HSET wb:roominv:<id> role <sha>` plus writing `wb:invite:<sha>`. The old
+  `wb:invite:<old>` is left to expire. Accept requires
+  `HGET wb:roominv:<room> role == sha`, so a replaced link is dead at once.
+  That keeps every key a script touches known *before* the script runs (Redis
+  requires keys in `KEYS`, and deleting the old key would mean a key name read
+  from inside the script).
+
+```ts
+// RoomStore, added
+/** A new link for `role` on room `id`, replacing the old one. Null if `uid` isn't the owner. */
+createInvite(id: string, uid: string, role: InviteRole): Promise<{ token: string; expires: number } | null>;
+/** The live links on room `id`, without tokens. Null if `uid` isn't the owner. */
+invites(id: string, uid: string): Promise<InviteSummary[] | null>;
+/** Make `uid` a member through `token`. Null: unknown, expired or replaced. */
+acceptInvite(token: string, uid: string): Promise<RoomSummary | null>;
+```
+
+- **Accept takes two steps, and the second one checks again.**
+  1. `HGETALL wb:invite:<sha>` gives the room id, so every key is now known.
+  2. `ACCEPT_LUA`, with KEYS `invite, roominv, room, members, rooms:<uid>`
+     and ARGV `sha, uid, now`. It checks again that the invite exists, has
+     `expires > now`, that `roominv[role] == sha`, and that the room exists.
+     Then it writes the membership **without ever lowering a role**
+     (owner > editor > viewer) and does `ZADD NX` on My rooms. It returns
+     `{ role, name, joined }`.
+  A reset that lands between steps 1 and 2 is caught by the check in step 2.
+- *(align P7)* **`invites()`** reads `wb:roominv:<id>`, then **one
+  pipeline** of `HGET wb:invite:<sha> expires`. It drops any link whose key is
+  gone or whose `expires ≤ now`.
+- *(align P8)* **`createInvite`** does `HGET wb:room:<id> owner`, compares it
+  to `uid`, then one `MULTI` (`HSET` the invite, `PEXPIREAT`, `HSET` the
+  pointer). Two steps are safe **only because a room's owner never changes**
+  (no transfer, and the claim happens once). Say so in a comment by the code.
+- **`addMember`** (slice 1, D1) gets the same "never lower" rule, so the test
+  back door and accept agree.
+- **Memory twin:** the same rules over maps, with no `await` between the
+  check and the write.
+
+## 2. HTTP routes
+
+`vercel.json` gets two rewrites:
+`/api/rooms/:id/invites` → `/api/ws?__route=rooms/:id/invites`, and
+`/api/invites/accept` → `/api/ws?__route=invites/accept`. `handleRooms` matches
+`^/api/rooms/([A-Za-z0-9_-]{22})/invites$` (`BOARD_ID`) and `/api/invites/accept`.
+
+| Route | Body → response | Refusals |
+|---|---|---|
+| `GET /api/rooms/:id/invites` | → `200 { invites: InviteSummary[] }` | `401`; `403 not-owner` (also for a room that doesn't exist, so it reveals nothing) |
+| `POST /api/rooms/:id/invites` | `{ role: "editor" }` → `201 { token, role, expires }` | `401`; `403 origin`; `403 not-owner`; `400` bad JSON or role (`"viewer"` included, until slice 3); `413` over 1 KB |
+| `POST /api/invites/accept` | `{ token }` → `200 { room: RoomSummary }` | `401`; `403 origin`; `400` bad JSON or no token; `404 invalid-invite` (unknown, expired or replaced: one answer for all three); `413` |
+| `GET /api/invites/accept` | → `405` | Accepting is **never** a GET (brainstorm 3A: link unfurlers fetch URLs) |
+
+```ts
+// shared/protocol.ts
+export type InviteRole = Exclude<Role, "owner">;
+export type InviteSummary = { role: InviteRole; expires: number };
+export type CreateInviteRequest = { role: InviteRole };
+export type CreateInviteResponse = { token: string; role: InviteRole; expires: number };
+export type AcceptInviteRequest = { token: string };
+export type AcceptInviteResponse = { room: RoomSummary };
+```
+
+The client builds the link as `${location.origin}/#invite=${token}`. The
+server never sees a URL that contains the token.
+
+## 3. Sync contract
+
+**No change.** An accepted editor is a member, so `join` lets them in with
+`role: "editor"`, and the existing sync carries their ops both ways (AC 3).
+There's no message for "someone joined the room": an open My rooms page shows
+the new room after a reload.
+
+## 4. Client
+
+- **`boot.ts`, before anything else:** if `location.hash` matches
+  `#invite=<token>`, put `{ token, at: Date.now() }` in
+  `sessionStorage["wb:invite"]` and remove
+  the fragment with `history.replaceState(null, "", pathname + search)`. Then:
+  - **signed out:** the sign-in screen, with the line "Sign in to join the
+    board you were invited to." The token waits in `sessionStorage` through
+    the OAuth round trip.
+  - **signed in and a token is waiting:** `import("./invite.ts")`.
+    *(align P10)* A stored token older than **1 hour** is deleted and
+    ignored, so a sign-in hours later in the same tab doesn't silently join
+    a room.
+  - otherwise, as in slice 1.
+- **Why `sessionStorage` and not `returnTo`:** `returnTo` goes to
+  `/api/auth/start` as a **query parameter**. The token would then sit in
+  Vercel's request logs and in the stored OAuth state, which defeats the
+  fragment. MDN (*Window.sessionStorage*): a page session "lasts as long as
+  the tab or the browser is open" and "is accessible only in that particular
+  tab". The sign-in round trip happens in the same tab. MDN doesn't
+  explicitly cover the trip to another origin and back, so **check by hand 1**
+  confirms it.
+- **`invite.ts` (new):** `POST /api/invites/accept`. Remove the stored token
+  **before** the request, so a failure can't loop.
+  - `200`: `location.replace("/?b=" + room.id)`.
+  - `404`: "This invite link has expired or was reset. Ask the owner for a new
+    one." and a "Go to my rooms" link.
+  - `401`: the sign-in screen. Network error: "Couldn't accept the invite."
+    and Retry, which keeps the token in memory.
+- **`main.ts`, owner only (`role === "owner"` from the snapshot):** an
+  **Invite** button in `#session` opens a small `.gate`-styled panel:
+  - No live link: "Anyone who signs in with this link can edit. It works for
+    7 days." and a **Create link** button.
+  - A link was just made: a read-only field with the link, **Copy**
+    (`navigator.clipboard.writeText`), and "Copy it now. For security, it
+    won't be shown again."
+  - A live link exists (from `GET`): "A link is active until <date>." and
+    **Reset link**, which asks "Anyone who hasn't joined yet with the old link
+    won't be able to." first.
+- **`start.ts`:** no change. Invited rooms already list as "Can edit".
+
+## 5. Tests
+
+New `server/invites.test.ts` with `describe.each` over memory and Redis, using
+`server/helpers.ts`, plus a small `postJson(url, path, cookie, body, origin?)`
+helper there. `createSyncServer` takes no clock today. It gets an optional
+`now?: () => number` that it passes to both room stores (they already accept
+one), so test 6 can move time forward on memory and Redis alike. *(align P9)* The
+test clock is `() => Date.now() + skew`, never a fixed epoch. Redis checks
+`PEXPIREAT` against its own clock, so an epoch clock would expire every
+invite key the moment it's written.
+
+| # | Test | AC |
+|---|---|---|
+| 1 | The owner makes an editor link: `201`, a 43-character token, `expires` = now + 7 d. `GET` lists `{ role, expires }` and **no** token | 2 |
+| 2 | Making or listing links: an editor member gets `403`, an outsider `403`, a room that doesn't exist `403` | 2 |
+| 3 | B accepts: `200` with `role: "editor"`. B's `GET /api/rooms` lists it. B's `join` gets a snapshot with `role: "editor"` | 2, 7 |
+| 4 | **Two clients:** after accepting, B draws and A gets the op, then A draws and B gets it (real sockets, `createDoc`) | 3 |
+| 5 | **Reset:** a new link makes the old token `404`, and the new one works. B, who accepted before, is still a member | 2 |
+| 6 | **Expiry:** with the clock moved past `expires`, accept → `404` | 2 |
+| 7 | The link works more than once: B and C both accept the same token | 2 |
+| 8 | Roles never go down: the owner accepting their own link stays `owner`, and accepting twice changes nothing (`joined` is kept) | |
+| 9 | Refusals: no cookie `401`, foreign `Origin` `403`, `{role:"viewer"}` `400`, `GET /api/invites/accept` `405`, garbage token `404` | |
+| 10 | **Redis only:** after creating a link, no key or value in Redis contains the plaintext token (`SCAN` plus `HGETALL`/`GET`) | ADR 0006 |
+| 11 | **Redis only, across instances:** a link made through instance 1 is accepted through instance 2 | |
+
+**By hand (definition of done),** with two GitHub accounts and a fresh
+browser profile for B:
+1. A makes a link. B, **signed out**, opens it, signs in with GitHub, and
+   lands on A's board without clicking anything else. This is the
+   `sessionStorage` round trip.
+2. A and B draw at the same time. Each sees the other within about 1 s, and
+   again after a reload (AC 3).
+3. The room shows as "Can edit" in B's My rooms, after a reload and in a
+   second browser signed in as B (AC 7).
+4. A resets the link. The old link in a third profile shows "expired or was
+   reset", and B still gets in.
+5. Pasting the link into a chat app that unfurls links grants nothing (A's
+   member list in Redis is unchanged).
+
+Then all five again on the integration branch's **preview deploy**, together
+with slice 1's open D4 check.
+
+## 6. Undo
+
+Nothing changes. An editor's undo stack is their own (`client/src/ops.ts`).
+Owner and editor undoing at the same time is the existing per-property LWW
+case from ADR 0004.
+
+## Risks for align
+
+- **R1. The `sessionStorage` round trip** is inferred from MDN, not stated
+  there. If check 1 fails, the fallback is `localStorage` with a stored
+  expiry of 10 minutes. It's still never in a URL that reaches the server.
+- **R2. Show once** means a reset whenever the owner loses the link. That's
+  acceptable at this scale, and it's what ADR 0006 implies. Keeping the
+  plaintext token so it could be shown again would need a new ADR.
+- **R3. Who may invite:** the owner only. Editors inviting others isn't in
+  any AC.
+
+**Settled in align (2026-12-12):** P7–P11 applied (P11 extended #25).

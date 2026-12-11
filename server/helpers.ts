@@ -31,7 +31,7 @@ export const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Plain-http origin, so the session cookie is `sid`. No providers: tests sign in through the store. */
 export const AUTH: AuthConfig = { publicOrigin: "http://localhost", keys: {}, fetch: globalThis.fetch };
-export const serve = async (opts: { redisUrl?: string } = {}) => {
+export const serve = async (opts: { redisUrl?: string; now?: () => number } = {}) => {
     const s = createSyncServer({ ...opts, auth: AUTH });
     await new Promise<void>((r) => s.listen(0, r));
     return { server: s, url: `ws://localhost:${(s.address() as AddressInfo).port}/api/ws` };

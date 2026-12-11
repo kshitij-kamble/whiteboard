@@ -64,6 +64,26 @@ export type CreateRoomResponse = { room: RoomSummary };
 export const ROOM_NAME_MAX = 80;
 export const DEFAULT_ROOM_NAME = "Untitled board";
 
+// Invites (ADR 0006, rooms slice 2). A link is `/#invite=<token>`: the token stays in
+// the fragment, which browsers never send to a server, and is accepted by POST only.
+
+/** The role an invite link grants. Nobody is invited as owner. */
+export type InviteRole = Exclude<Role, "owner">;
+/** A live link, as the owner sees it later: no token, only when it stops working. */
+export type InviteSummary = { role: InviteRole; expires: number };
+/** `GET /api/rooms/:id/invites` (owner only). */
+export type InvitesResponse = { invites: InviteSummary[] };
+/** `POST /api/rooms/:id/invites` (owner only): a new link, replacing the old one for that role. */
+export type CreateInviteRequest = { role: InviteRole };
+/** The only time the token is ever shown: the server keeps just its hash. */
+export type CreateInviteResponse = { token: string; role: InviteRole; expires: number };
+/** `POST /api/invites/accept`. */
+export type AcceptInviteRequest = { token: string };
+export type AcceptInviteResponse = { room: RoomSummary };
+
+/** How long an invite link works after it's made. */
+export const INVITE_TTL_MS = 7 * 24 * 3600_000;
+
 /** Close codes: the server turned this socket away. The client shows why and doesn't reconnect. */
 export const CLOSE_SIGNED_OUT = 4401;
 /** Signed in, but not a member of this room, or there is no such room (ADR 0006). */

@@ -8,6 +8,7 @@ import { createFrameScheduler, render } from "./render.ts";
 import { attachTools, type Style, type ToolName, type ToolState } from "./tools.ts";
 import { createViewport } from "./viewport.ts";
 import { currentMe, showTurnedAway, signOut } from "./signin.ts";
+import { attachInvitePanel } from "./invite-panel.ts";
 import type { Role, Shape, User } from "../../shared/protocol.ts";
 
 const canvasEl = document.querySelector<HTMLCanvasElement>("#board");
@@ -82,6 +83,7 @@ const conn = connect(
                 roomName = msg.room.name;
                 role = msg.role;
                 document.title = `${roomName} · Whiteboard`;
+                showInviteButton();
                 doc.load(msg.shapes, msg.acked);
                 break;
             case "ops":
@@ -209,6 +211,17 @@ $("#redo").addEventListener("click", () => doc.redo());
 $("#delete").addEventListener("click", deleteSelection);
 
 $("#signout").addEventListener("click", () => void signOut());
+
+/** Only the owner invites (slice 2, prep R3). Wired once, on the first snapshot that says owner. */
+let inviteWired = false;
+function showInviteButton() {
+    const btn = $<HTMLButtonElement>("#invite");
+    btn.hidden = role !== "owner";
+    if (role === "owner" && !inviteWired) {
+        inviteWired = true;
+        attachInvitePanel(btn, board);
+    }
+}
 
 $("#zoom").addEventListener("click", () => {
     const vp = viewport.get();

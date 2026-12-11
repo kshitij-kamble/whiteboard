@@ -202,6 +202,84 @@
                 outline-offset: 2px;
             }
 
+            #invite {
+                padding: 0 12px;
+                border: 1px solid var(--ui-border);
+                font-weight: 500;
+            }
+            #invite[hidden] {
+                display: none;
+            }
+
+            /* The owner's Invite panel (client/src/invite-panel.ts), under the session bar. */
+            .invite-panel {
+                position: fixed;
+                top: 60px;
+                right: 12px;
+                z-index: 20;
+                width: min(360px, calc(100vw - 24px));
+                padding: 16px;
+                background: var(--ui-bg);
+                border: 1px solid var(--ui-border);
+                border-radius: 12px;
+                box-shadow: 0 8px 30px rgb(0 0 0 / 0.1);
+                font-size: 14px;
+                line-height: 1.45;
+            }
+            .invite-panel[hidden] {
+                display: none;
+            }
+            .invite-panel h2 {
+                margin: 0 0 8px;
+                font-size: 15px;
+            }
+            .invite-panel p {
+                margin: 0 0 12px;
+            }
+            .invite-panel p:last-child {
+                margin-bottom: 0;
+            }
+            .invite-muted {
+                color: var(--ui-muted);
+                font-size: 13px;
+            }
+            .invite-actions {
+                display: flex;
+                gap: 8px;
+            }
+            .invite-copy {
+                display: flex;
+                gap: 8px;
+                margin-bottom: 8px;
+            }
+            .invite-url {
+                flex: 1;
+                min-width: 0;
+                font: inherit;
+                font-size: 13px;
+                padding: 6px 8px;
+                border: 1px solid var(--ui-border);
+                border-radius: 7px;
+                background: #f7f8fa;
+            }
+            .invite-url:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 1px;
+            }
+            button.invite-primary {
+                padding: 0 12px;
+                background: var(--ui-text);
+                color: white;
+                font-weight: 500;
+            }
+            button.invite-primary:hover:not(:disabled) {
+                background: #000;
+            }
+            button.invite-secondary {
+                padding: 0 12px;
+                border: 1px solid var(--ui-border);
+            }
+
             /* The start page (client/src/start.ts): no board, so none of its chrome. */
             body.start {
                 overflow: auto;
@@ -451,6 +529,7 @@
             <span id="people"></span>
             <span id="name"></span>
             <button id="signout" title="Sign out">Sign out</button>
+            <button id="invite" title="Invite people to edit this board" hidden>Invite</button>
             <a id="rooms" href="/" title="All your boards">My rooms</a>
         </div>
 
