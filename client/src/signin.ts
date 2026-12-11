@@ -85,7 +85,14 @@ export function showSignIn(): void {
 /** The server closed our socket on purpose. Edits not yet sent are dropped. */
 export function showTurnedAway(code: number): void {
     if (code === CLOSE_NO_ACCESS) {
-        gate("You don't have access to this board", "Ask the person who shared it to invite you.", null);
+        const box = document.createElement("div");
+        box.className = "gate-actions";
+        const home = document.createElement("a");
+        home.className = "gate-button";
+        home.href = "/";
+        home.textContent = "Go to my rooms";
+        box.append(home);
+        gate("You don't have access to this board", "Ask the person who shared it to invite you.", box);
         return;
     }
     gate(

@@ -174,13 +174,142 @@
                 display: inline-flex;
                 align-items: center;
             }
-            #share {
+            #room-name {
+                font-weight: 600;
+                max-width: 22ch;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            #room-name:empty {
+                display: none;
+            }
+            #rooms {
+                display: inline-grid;
+                place-items: center;
+                height: 32px;
+                padding: 0 12px;
+                border-radius: 7px;
                 background: var(--accent);
                 color: white;
-                padding: 0 12px;
+                text-decoration: none;
             }
-            #share:hover {
+            #rooms:hover {
                 background: #3f6bef;
+            }
+            #rooms:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 2px;
+            }
+
+            /* The start page (client/src/start.ts): no board, so none of its chrome. */
+            body.start {
+                overflow: auto;
+                background: #f7f8fa;
+            }
+            body.start canvas,
+            body.start .bar {
+                display: none;
+            }
+            .start-page {
+                max-width: 560px;
+                margin: 0 auto;
+                padding: 40px 16px 64px;
+            }
+            .start-head {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: baseline;
+                justify-content: space-between;
+                gap: 8px;
+                margin-bottom: 28px;
+            }
+            .start-page h1 {
+                margin: 0;
+                font-size: 28px;
+            }
+            .start-page h2 {
+                margin: 0 0 10px;
+                font-size: 16px;
+            }
+            .start-page section {
+                margin-bottom: 28px;
+            }
+            .start-who {
+                color: var(--ui-muted);
+                font-size: 14px;
+            }
+            .start-link {
+                height: auto;
+                min-width: 0;
+                padding: 0;
+                color: var(--accent);
+                text-decoration: underline;
+            }
+            .start-link:hover:not(:disabled) {
+                background: none;
+            }
+            .start-create {
+                display: flex;
+                gap: 8px;
+            }
+            .start-create input {
+                flex: 1;
+                min-width: 0;
+                font: inherit;
+                font-size: 16px;
+                padding: 9px 12px;
+                border: 1px solid var(--ui-border);
+                border-radius: 8px;
+                background: var(--ui-bg);
+            }
+            .start-create input:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 1px;
+            }
+            .start-create .gate-button {
+                height: auto;
+                border: 0;
+                font: inherit;
+                font-weight: 500;
+                cursor: pointer;
+            }
+            .start-error {
+                margin: 8px 0 0;
+                color: #c62a2f;
+                font-size: 14px;
+            }
+            .rooms {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                display: grid;
+                gap: 6px;
+            }
+            .rooms a {
+                display: grid;
+                gap: 2px;
+                padding: 12px 14px;
+                background: var(--ui-bg);
+                border: 1px solid var(--ui-border);
+                border-radius: 10px;
+                color: inherit;
+                text-decoration: none;
+            }
+            .rooms a:hover {
+                border-color: var(--accent);
+            }
+            .rooms a:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 1px;
+            }
+            .room-name {
+                font-weight: 600;
+                overflow-wrap: anywhere;
+            }
+            .room-meta {
+                color: var(--ui-muted);
+                font-size: 13px;
             }
 
             /* Shown instead of the board: signed out, or turned away (client/src/signin.ts). */
@@ -317,11 +446,12 @@
         </div>
 
         <div id="session" class="bar">
+            <span id="room-name"></span>
             <span id="status" title="Connecting…"></span>
             <span id="people"></span>
             <span id="name"></span>
             <button id="signout" title="Sign out">Sign out</button>
-            <button id="share" title="Copy a link to this board">Share</button>
+            <a id="rooms" href="/" title="All your boards">My rooms</a>
         </div>
 
         <div id="view" class="bar">

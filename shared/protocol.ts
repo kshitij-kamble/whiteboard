@@ -47,9 +47,26 @@ export type Me = User & { readonly avatar: string | null };
 /** `GET /api/me`: 200 with `user`, or 401 with `user: null`. `providers`: what you can sign in with here. */
 export type MeResponse = { user: Me | null; providers: ProviderId[] };
 
+// ---------------------------------------------------------------- rooms (ADR 0006)
+
+/** A room is a board: its id is the board id. Owner, editor or viewer is per member. */
+export type Role = "owner" | "editor" | "viewer";
+
+/** A room in "My rooms". `joined`: when you became a member (ms). */
+export type RoomSummary = { id: string; name: string; role: Role; joined: number };
+
+/** `GET /api/rooms`: your rooms, newest first. */
+export type RoomsResponse = { rooms: RoomSummary[] };
+/** `POST /api/rooms`. An empty name becomes "Untitled board". */
+export type CreateRoomRequest = { name: string };
+export type CreateRoomResponse = { room: RoomSummary };
+
+export const ROOM_NAME_MAX = 80;
+export const DEFAULT_ROOM_NAME = "Untitled board";
+
 /** Close codes: the server turned this socket away. The client shows why and doesn't reconnect. */
 export const CLOSE_SIGNED_OUT = 4401;
-/** Reserved for rooms (#19): signed in, but not allowed on this board. */
+/** Signed in, but not a member of this room, or there is no such room (ADR 0006). */
 export const CLOSE_NO_ACCESS = 4403;
 
 /** Everything about a shape that `set` may change. */
@@ -79,8 +96,11 @@ export type ClientMessage =
     | { t: "ping" };
 
 export type ServerMessage =
-    /** `acked`: the last batch of this session the board has applied (0 if none). */
-    | { t: "snapshot"; shapes: Shape[]; acked: number }
+    /**
+     * `acked`: the last batch of this session the board has applied (0 if none).
+     * `role` and `room`: what you are here, and what the room is called (ADR 0006).
+     */
+    | { t: "snapshot"; shapes: Shape[]; acked: number; role: Role; room: { name: string } }
     /** Someone else's batch: only the ops that applied. */
     | { t: "ops"; ops: Op[]; from: string }
     /** Your batch is applied, at this point in the order. */

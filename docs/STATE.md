@@ -6,7 +6,7 @@
 
 | Topic | Phase | Updated | Backlog |
 |---|---|---|---|
-| [rooms-and-invites](phases/2026-12-07-rooms-and-invites/index.md) | ideate | 2026-12-07 | b-20261207-001 |
+| [rooms-and-invites](phases/2026-12-07-rooms-and-invites/index.md) | implement | 2026-12-09 | b-20261207-001 |
 | [sync-model](phases/2026-12-03-sync-model/index.md) | reconcile | 2026-12-03 |  |
 | [canvas-camera](phases/2026-10-15-canvas-camera/index.md) | implement | 2026-10-18 |  |
 
@@ -26,14 +26,15 @@ open: 3 · in-progress: 1 · done: 3 · dropped: 0
 
 ## Recent decisions
 
+- [0006. Rooms: membership in Redis, access checked at join and inside the apply script](adr/0006-rooms-membership-and-access-checks.md) — accepted
 - [0005. Identify users by hand-built OAuth sign-in with server sessions in Redis](adr/0005-oauth-sign-in-with-server-sessions.md) — accepted
 - [0004. Sync by server-ordered, per-property last-writer-wins](adr/0004-server-ordered-per-property-sync.md) — accepted
 - [0003. Run the sync server on Node with `ws`](adr/0003-node-ws-server.md) — accepted
 - [0002. Render the board with Canvas 2D](adr/0002-canvas-2d-rendering.md) — accepted
-- [0001. TypeScript and Vite, no UI framework](adr/0001-typescript-vite-no-ui-framework.md) — accepted
 
 ## Recent activity
 
+- 2026-12-09 — ADR 0006 accepted: Rooms: membership in Redis, access checked at join and inside the apply script
 - 2026-12-07 — Arc identity: reconciled, done (#21); criteria 1–5 met; backlog #23 display name, #24 sign out everywhere, #25 rate-limit sign-in
 - 2026-12-07 — ADR 0005 accepted: Identify users by hand-built OAuth sign-in with server sessions in Redis
 - 2026-12-07 — Backlog b-20261207-001 added (#19): rooms with owner, invites and roles
@@ -43,4 +44,3 @@ open: 3 · in-progress: 1 · done: 3 · dropped: 0
 - 2026-12-03 — ADR 0004 accepted: Sync by server-ordered, per-property last-writer-wins
 - 2026-12-03 — Arc sync-model: naive sync broken, 8 failures recorded (3 diverge, 4 lose edits, 20/20 across instances); brainstorm entered
 - 2026-12-03 — Arc sync-model started (#15), in ideate
-- 2026-12-03 — Backlog b-20261203-001 done (#12): eraser tool

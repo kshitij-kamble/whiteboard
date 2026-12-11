@@ -63,6 +63,12 @@ Each user has a "My rooms" list of the rooms they own or were invited to.
 This needs a notion of who a user is (accounts or signed invite tokens). That
 choice gets an ADR. Boards that already exist must stay reachable.
 
+Slices:
+1. Private room + "My rooms" (AC 1, 5, 7)
+2. Invite an editor by link (AC 2, 3, 7)
+3. View-only role (AC 2, 4, 8)
+4. Remove a member (AC 6)
+
 ## display-name  <!-- id: b-20261207-002 -->
 - **tag:** feature
 - **status:** open
@@ -98,3 +104,7 @@ sessions and closes all their sockets through `wb:revoke`.
 `/api/auth/start` and `/api/auth/callback/:provider` have no limits, and each
 `start` writes a `wb:oauth:<state>` key (10-minute TTL). Limit requests per IP
 in Redis.
+
+Also `POST /api/rooms` (rooms slice 1, align A7): one account can create
+rooms without limit. Cap rooms per user and rate-limit creation, in the same
+limiter.

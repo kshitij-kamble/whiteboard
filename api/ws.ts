@@ -24,6 +24,10 @@
 // vercel.json rewrites them here), so sign-in and sync share one store. A socket is
 // checked once, when it connects: same origin, and a live session. Who it is comes
 // from the session, never from what the client sends.
+//
+// Rooms (ADR 0006): a board is a room, and `join` is refused with 4403 unless you are
+// a member (api/_lib/rooms.ts). The refusal comes before the socket joins the room
+// set or anything is loaded, so a refused socket never hears a shape or a cursor.
 
 import http from "node:http";
 import { randomUUID } from "node:crypto";
@@ -33,10 +37,12 @@ import {
     REVOKE_CHANNEL, configFromEnv, handleHttp, identify, memoryAuthStore, redisAuthStore, sameOrigin, toMe,
     type AuthConfig, type AuthStore,
 } from "./_lib/auth.ts";
-import type { ClientMessage, Op, ServerMessage, Shape, User } from "../shared/protocol.ts";
+import { handleRooms, memoryRoomStore, redisRoomStore, type RoomStore } from "./_lib/rooms.ts";
+import type { ClientMessage, Op, Role, ServerMessage, Shape, User } from "../shared/protocol.ts";
 
 // Keep in step with shared/protocol.ts (runtime values can't be imported from there).
 const CLOSE_SIGNED_OUT = 4401;
+const CLOSE_NO_ACCESS = 4403;
 /** Not from a page on this site: refused outright (WebSocket "policy violation"). */
 const CLOSE_POLICY = 1008;
 
@@ -94,7 +100,7 @@ function applyToMap(shapes: Map<string, Shape>, op: Op): boolean {
     }
 }
 
-function memoryStore(on: StoreEvents): Store {
+function memoryStore(on: StoreEvents): Store & { has(board: string): boolean } {
     type Board = { shapes: Map<string, Shape>; seq: number; acks: Map<string, number> };
     const boards = new Map<string, Board>();
     const get = (id: string) => {
@@ -103,6 +109,11 @@ function memoryStore(on: StoreEvents): Store {
         return b;
     };
     return {
+        /** Has data, or has had an edit. Never creates an entry: `get` does (align A1). */
+        has(board) {
+            const b = boards.get(board);
+            return !!b && (b.seq > 0 || b.shapes.size > 0);
+        },
         async load(board, session) {
             const b = get(board);
             return { shapes: [...b.shapes.values()], acked: b.acks.get(session) ?? 0, seq: b.seq };
@@ -206,6 +217,9 @@ type Scripts = {
     wbLoad(...args: string[]): Promise<[string[], string, string]>;
     wbMigrate(...args: string[]): Promise<unknown>;
 };
+
+/** The keys whose existence means a board has data: rooms claim old boards by them. */
+const boardDataKeys = (b: string) => [`wb:seq:${b}`, `wb:ids:${b}`, `wb:board:${b}`];
 
 function redisStore(url: string, instance: string, on: StoreEvents): Store & { redis: Redis } {
     const APPLIED = "wb:applied";
@@ -376,6 +390,8 @@ type Client = {
     /** The session's hash, so signing out can find this socket. */
     sessionHash: string | null;
     board: string | null;
+    /** On `board`, from the room's members. Only owners and editors may write (slice 3). */
+    role: Role | null;
     user: User | null;
     session: string | null;
     /** Board events that arrived before this client's snapshot was sent. */
@@ -384,7 +400,7 @@ type Client = {
     snapSeq: number;
 };
 
-export type SyncServer = http.Server & { auth: AuthStore };
+export type SyncServer = http.Server & { auth: AuthStore; rooms: RoomStore };
 
 export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig } = {}): SyncServer {
     const instance = randomUUID();
@@ -423,13 +439,17 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
     };
     let store: Store;
     let auth: AuthStore;
+    let roomStore: RoomStore;
     if (options.redisUrl) {
         const r = redisStore(options.redisUrl, instance, events);
         store = r;
         auth = redisAuthStore(r.redis);
+        roomStore = redisRoomStore(r.redis, boardDataKeys);
     } else {
-        store = memoryStore(events);
+        const m = memoryStore(events);
+        store = m;
         auth = memoryAuthStore((hash) => events.revoked(hash));
+        roomStore = memoryRoomStore((board) => m.has(board));
     }
 
     const presence = (board: string, msg: ServerMessage, exceptSocket: string) => {
@@ -442,7 +462,13 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
 
         if (msg.t === "join") {
             if (client.board) return; // one board per connection
+            // Before anything else: a refused socket never joins the room set (ADR 0006).
+            // Not a member and no such room look the same, so nobody learns which rooms exist.
+            const access = await roomStore.access(msg.board, client.me!.id);
+            if (!access) return client.socket.close(CLOSE_NO_ACCESS, "no-access");
+            if (client.socket.readyState !== WebSocket.OPEN) return;
             client.board = msg.board;
+            client.role = access.role;
             client.user = client.me;
             client.session = msg.session;
             client.early = [];
@@ -451,7 +477,7 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
             room.add(client); // before loading, so no event between the two is missed
             const snap = await store.load(msg.board, msg.session);
             client.snapSeq = snap.seq;
-            send(client, { t: "snapshot", shapes: snap.shapes, acked: snap.acked });
+            send(client, { t: "snapshot", shapes: snap.shapes, acked: snap.acked, role: access.role, room: { name: access.name } });
             const early = client.early;
             client.early = null;
             for (const e of early) deliverApplied(client, e);
@@ -467,6 +493,7 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
 
     const server = http.createServer((req, res) => {
         handleHttp(auth, cfg, req, res)
+            .then((handled) => handled || handleRooms(roomStore, auth, cfg, req, res))
             .then((handled) => {
                 if (handled) return;
                 res.writeHead(426, { "content-type": "text/plain" });
@@ -483,7 +510,7 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
 
     wss.on("connection", (socket, req) => {
         const client: Client = {
-            id: randomUUID(), socket, me: null, sessionHash: null, board: null, user: null, session: null, early: null, snapSeq: 0,
+            id: randomUUID(), socket, me: null, sessionHash: null, board: null, role: null, user: null, session: null, early: null, snapSeq: 0,
         };
         clients.add(client);
         // The upgrade is accepted and then closed, not refused: a refused upgrade reaches
@@ -527,7 +554,7 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
         for (const c of wss.clients) c.terminate();
         store.close();
     });
-    return Object.assign(server, { auth });
+    return Object.assign(server, { auth, rooms: roomStore });
 }
 
 export default createSyncServer({ redisUrl: process.env.REDIS_URL ?? process.env.KV_URL });

@@ -1,9 +1,9 @@
 ---
 topic: rooms-and-invites
 started: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-09
 backlog: b-20261207-001
-status: ideate
+status: implement
 ---
 
 # rooms-and-invites
@@ -16,4 +16,5 @@ get in. Each user sees a "My rooms" list. This needs a notion of who a user is,
 which is a hard-to-reverse choice (ADR). Existing boards must stay reachable.
 
 **Depends on:** the [identity](../2026-12-07-identity/index.md) arc (#21).
-Rooms stay in ideate until identity has an accepted ADR.
+Rooms stay in ideate until identity has an accepted ADR. *(Met 2026-12-09:
+identity is done, ADR 0005 accepted.)*
