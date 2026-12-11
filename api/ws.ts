@@ -402,7 +402,11 @@ type Client = {
 
 export type SyncServer = http.Server & { auth: AuthStore; rooms: RoomStore };
 
-export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig } = {}): SyncServer {
+/**
+ * `now`: the rooms' clock (invite expiry). Tests pass `() => Date.now() + skew`, never
+ * a fixed date: Redis expires invite keys by its own clock (align P9).
+ */
+export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig; now?: () => number } = {}): SyncServer {
     const instance = randomUUID();
     const rooms = new Map<string, Set<Client>>();
     const clients = new Set<Client>();
@@ -444,12 +448,12 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
         const r = redisStore(options.redisUrl, instance, events);
         store = r;
         auth = redisAuthStore(r.redis);
-        roomStore = redisRoomStore(r.redis, boardDataKeys);
+        roomStore = redisRoomStore(r.redis, boardDataKeys, options.now);
     } else {
         const m = memoryStore(events);
         store = m;
         auth = memoryAuthStore((hash) => events.revoked(hash));
-        roomStore = memoryRoomStore((board) => m.has(board));
+        roomStore = memoryRoomStore((board) => m.has(board), options.now);
     }
 
     const presence = (board: string, msg: ServerMessage, exceptSocket: string) => {

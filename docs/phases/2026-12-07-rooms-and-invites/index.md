@@ -1,7 +1,7 @@
 ---
 topic: rooms-and-invites
 started: 2026-12-07
-updated: 2026-12-09
+updated: 2026-12-12
 backlog: b-20261207-001
 status: implement
 ---

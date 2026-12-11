@@ -2,6 +2,9 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-12 — Arc rooms-and-invites: slice 2 implemented; 152 tests pass, browser check passes locally; checks with real GitHub accounts and the preview deploy remain
+- 2026-12-12 — Arc rooms-and-invites: slice 2 aligned, green light after patches P7–P11 (#25 extended to invite-link creation)
+- 2026-12-12 — Arc rooms-and-invites: slice 2 (invite an editor) prep written; branch kshitij/feat/rooms-invite
 - 2026-12-09 — ADR 0006 accepted: Rooms: membership in Redis, access checked at join and inside the apply script
 - 2026-12-07 — Arc identity: reconciled, done (#21); criteria 1–5 met; backlog #23 display name, #24 sign out everywhere, #25 rate-limit sign-in
 - 2026-12-07 — ADR 0005 accepted: Identify users by hand-built OAuth sign-in with server sessions in Redis

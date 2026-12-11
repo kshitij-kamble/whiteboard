@@ -58,7 +58,7 @@ function signInButtons(): HTMLElement {
 }
 
 /** Cover the page with a message. Replaces any earlier one. */
-function gate(title: string, text: string, actions: HTMLElement | null): void {
+export function gate(title: string, text: string, actions: HTMLElement | null): void {
     document.querySelector(".gate")?.remove();
     const el = document.createElement("div");
     el.className = "gate";
@@ -76,9 +76,10 @@ function gate(title: string, text: string, actions: HTMLElement | null): void {
     document.body.append(el);
 }
 
-export function showSignIn(): void {
+/** `why`: what signing in is for, when it's not just "open this board". A sign-in error wins. */
+export function showSignIn(why = "Sign in to open this board."): void {
     const error = new URL(location.href).searchParams.get("auth_error");
-    const text = error ? (AUTH_ERRORS[error] ?? "Sign-in didn't work. Try again.") : "Sign in to open this board.";
+    const text = error ? (AUTH_ERRORS[error] ?? "Sign-in didn't work. Try again.") : why;
     gate("Whiteboard", text, signInButtons());
 }
 

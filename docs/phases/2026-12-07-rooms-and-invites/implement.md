@@ -60,3 +60,83 @@ None of these changes a contract another layer depends on. Prep held.
       migrated.)*
 - [ ] Preview deploy: `POST /api/rooms` creates a room (D4), and checks 1–3
       again across instances.
+
+## Slice 2: invite an editor
+
+_Implemented 2026-12-12._ Branch `kshitij/feat/rooms-invite`, which merges
+into `kshitij/feat/rooms` (P6).
+
+### What was built
+
+| Prep | Where |
+|---|---|
+| §1 `wb:invite:<sha>`, `wb:roominv:<id>`, show once, reset by replacing the pointer | `api/_lib/rooms.ts`: `createInvite`, `invites`, `acceptInvite` (memory and Redis) |
+| §1 accept in two steps, rechecked in `ACCEPT_LUA`; roles never go down | `ACCEPT_LUA`, `RANK`; `addMember` now follows the same rule |
+| P7 list only live links, one pipeline | `redisRoomStore().invites` |
+| P8 owner check in two steps, with the reason in a comment | `redisRoomStore().createInvite` |
+| §2 routes and rewrites | `handleInvites`, `handleAccept` in `rooms.ts`; `vercel.json` |
+| §2 types | `shared/protocol.ts` (`InviteRole`, `InviteSummary`, …, `INVITE_TTL_MS`) |
+| P9 injected clock | `createSyncServer({ now })`, `serve({ now })` |
+| §4 / P10 fragment → `sessionStorage` with a 1 h limit, accept page | `client/src/invite.ts` (new), `boot.ts`, `signin.ts` (`gate` exported, `showSignIn(why)`) |
+| §4 Invite panel, owner only | `client/src/invite-panel.ts` (new), `main.ts`, `index.html` |
+| §5 tests 1–11 | `server/invites.test.ts` (new), plus a unit test that `addMember` never lowers a role |
+
+**Tests:** `npm run test:run` passes 152 tests with 5 skipped (the 3 claim
+tests from slice 1, plus tests 10 and 11, which run on Redis only), against a
+local `redis:8-alpine`. Typecheck and `vite build` are clean.
+
+**Mutation check:** I removed the pointer check from `ACCEPT_LUA`, the
+pointer check from the memory accept, and the `expires > now` check from both.
+Test 6 then failed on both stores and test 5 failed on Redis. I restored them,
+and all tests pass. In memory, test 5 still passed, because the memory twin
+also deletes the old invite on reset (D10), which is a second guard.
+
+**Browser check (local, Chrome).** Two loopback hosts (`127.0.0.1` and
+`127.0.0.2`) gave A and B separate cookie jars, served by one sync server on
+local Redis, with test sessions created in Redis. All of this passed:
+- A creates a room, opens Invite, creates a link, and sees it once.
+- B, signed out, opens the link. The fragment is removed from the address
+  bar, and the sign-in screen says "Sign in to join the board you were
+  invited to".
+- B gets a cookie, the tab goes to `https://example.com` and back, and B
+  lands on A's board as an editor. **This closes R1:** `sessionStorage`
+  survived a trip to another origin in the same tab.
+- Both see each other's shapes live. B's Invite button is hidden. B's My
+  rooms shows "Invite check · Can edit".
+- A's panel then shows "A link is active until …". A resets it, and C opening
+  the old link sees "This invite link doesn't work". B still gets in.
+- Both pages reload cleanly, with the board intact and no console errors.
+
+Afterwards I deleted the test sessions.
+
+### Divergences from prep
+
+- **D6. No `postJson` helper.** `server/helpers.ts` already had `request()`,
+  which takes method, cookie, origin and body.
+- **D7. `hashchange` reloads the page (found in the browser check).** An
+  invite link opened in a tab already on `/` changes only the fragment. That's
+  a same-document navigation, so `boot.ts` never ran again and nothing
+  happened. `watchForInviteLinks()` stores the token and reloads.
+- **D8. A `401` during accept puts the token back.** Prep said to remove it
+  before the request so a failure can't loop. That still holds, but if the
+  session ended in the meantime, removing it would lose the invite on the way
+  to sign-in.
+- **D9. The invite route matches `BOARD_ID` (4–64 characters), not 22.**
+  Claimed old boards keep their old ids. Prep §2 already said "(`BOARD_ID`)".
+  The 22 in its regex was a slip.
+- **D10. The memory twin deletes the old invite on reset.** Memory has no
+  "every key in `KEYS`" constraint, so it cleans up straight away. The answer
+  for the old token (`404`) is the same.
+- **D11. Keys pressed inside the Invite panel don't reach the board's
+  shortcuts** (`stopPropagation`). Otherwise typing or Escape in the panel
+  could switch tools.
+
+None of these changes a contract another layer depends on. Prep held.
+
+### Still open for slice 2
+
+- [ ] By hand with two real GitHub accounts (prep §5, checks 1–5), locally.
+      Check 1 is the real OAuth round trip. Locally I only simulated it.
+- [ ] Preview deploy of `kshitij/feat/rooms` after this merges: checks 1–5,
+      plus slice 1's D4 (`POST /api/rooms` body on Vercel). The new routes
+      also read a body, so D4 covers them too.

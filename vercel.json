@@ -20,6 +20,14 @@
         {
             "source": "/api/rooms",
             "destination": "/api/ws?__route=rooms"
+        },
+        {
+            "source": "/api/rooms/:id/invites",
+            "destination": "/api/ws?__route=rooms/:id/invites"
+        },
+        {
+            "source": "/api/invites/accept",
+            "destination": "/api/ws?__route=invites/accept"
         }
     ]
 }
