@@ -58,7 +58,7 @@ function signInButtons(): HTMLElement {
 }
 
 /** Cover the page with a message. Replaces any earlier one. */
-function gate(title: string, text: string, actions: HTMLElement | null): void {
+export function gate(title: string, text: string, actions: HTMLElement | null): void {
     document.querySelector(".gate")?.remove();
     const el = document.createElement("div");
     el.className = "gate";
@@ -76,16 +76,24 @@ function gate(title: string, text: string, actions: HTMLElement | null): void {
     document.body.append(el);
 }
 
-export function showSignIn(): void {
+/** `why`: what signing in is for, when it's not just "open this board". A sign-in error wins. */
+export function showSignIn(why = "Sign in to open this board."): void {
     const error = new URL(location.href).searchParams.get("auth_error");
-    const text = error ? (AUTH_ERRORS[error] ?? "Sign-in didn't work. Try again.") : "Sign in to open this board.";
+    const text = error ? (AUTH_ERRORS[error] ?? "Sign-in didn't work. Try again.") : why;
     gate("Whiteboard", text, signInButtons());
 }
 
 /** The server closed our socket on purpose. Edits not yet sent are dropped. */
 export function showTurnedAway(code: number): void {
     if (code === CLOSE_NO_ACCESS) {
-        gate("You don't have access to this board", "Ask the person who shared it to invite you.", null);
+        const box = document.createElement("div");
+        box.className = "gate-actions";
+        const home = document.createElement("a");
+        home.className = "gate-button";
+        home.href = "/";
+        home.textContent = "Go to my rooms";
+        box.append(home);
+        gate("You don't have access to this board", "Ask the person who shared it to invite you.", box);
         return;
     }
     gate(

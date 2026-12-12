@@ -47,9 +47,46 @@ export type Me = User & { readonly avatar: string | null };
 /** `GET /api/me`: 200 with `user`, or 401 with `user: null`. `providers`: what you can sign in with here. */
 export type MeResponse = { user: Me | null; providers: ProviderId[] };
 
+// ---------------------------------------------------------------- rooms (ADR 0006)
+
+/** A room is a board: its id is the board id. Owner, editor or viewer is per member. */
+export type Role = "owner" | "editor" | "viewer";
+
+/** A room in "My rooms". `joined`: when you became a member (ms). */
+export type RoomSummary = { id: string; name: string; role: Role; joined: number };
+
+/** `GET /api/rooms`: your rooms, newest first. */
+export type RoomsResponse = { rooms: RoomSummary[] };
+/** `POST /api/rooms`. An empty name becomes "Untitled board". */
+export type CreateRoomRequest = { name: string };
+export type CreateRoomResponse = { room: RoomSummary };
+
+export const ROOM_NAME_MAX = 80;
+export const DEFAULT_ROOM_NAME = "Untitled board";
+
+// Invites (ADR 0006, rooms slice 2). A link is `/#invite=<token>`: the token stays in
+// the fragment, which browsers never send to a server, and is accepted by POST only.
+
+/** The role an invite link grants. Nobody is invited as owner. */
+export type InviteRole = Exclude<Role, "owner">;
+/** A live link, as the owner sees it later: no token, only when it stops working. */
+export type InviteSummary = { role: InviteRole; expires: number };
+/** `GET /api/rooms/:id/invites` (owner only). */
+export type InvitesResponse = { invites: InviteSummary[] };
+/** `POST /api/rooms/:id/invites` (owner only): a new link, replacing the old one for that role. */
+export type CreateInviteRequest = { role: InviteRole };
+/** The only time the token is ever shown: the server keeps just its hash. */
+export type CreateInviteResponse = { token: string; role: InviteRole; expires: number };
+/** `POST /api/invites/accept`. */
+export type AcceptInviteRequest = { token: string };
+export type AcceptInviteResponse = { room: RoomSummary };
+
+/** How long an invite link works after it's made. */
+export const INVITE_TTL_MS = 7 * 24 * 3600_000;
+
 /** Close codes: the server turned this socket away. The client shows why and doesn't reconnect. */
 export const CLOSE_SIGNED_OUT = 4401;
-/** Reserved for rooms (#19): signed in, but not allowed on this board. */
+/** Signed in, but not a member of this room, or there is no such room (ADR 0006). */
 export const CLOSE_NO_ACCESS = 4403;
 
 /** Everything about a shape that `set` may change. */
@@ -79,8 +116,11 @@ export type ClientMessage =
     | { t: "ping" };
 
 export type ServerMessage =
-    /** `acked`: the last batch of this session the board has applied (0 if none). */
-    | { t: "snapshot"; shapes: Shape[]; acked: number }
+    /**
+     * `acked`: the last batch of this session the board has applied (0 if none).
+     * `role` and `room`: what you are here, and what the room is called (ADR 0006).
+     */
+    | { t: "snapshot"; shapes: Shape[]; acked: number; role: Role; room: { name: string } }
     /** Someone else's batch: only the ops that applied. */
     | { t: "ops"; ops: Op[]; from: string }
     /** Your batch is applied, at this point in the order. */
