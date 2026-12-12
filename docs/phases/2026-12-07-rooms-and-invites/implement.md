@@ -58,8 +58,11 @@ None of these changes a contract another layer depends on. Prep held.
       localhost. Check 3 used a seeded old `wb:board:oldboard1`; afterwards
       `wb:room:oldboard1` had an owner and the old key was gone, so it was
       migrated.)*
-- [ ] Preview deploy: `POST /api/rooms` creates a room (D4), and checks 1–3
-      again across instances.
+- [ ] ~~Preview deploy~~ **Production**, after `kshitij/feat/rooms` merges:
+      `POST /api/rooms` creates a room (D4), and checks 1–3 again across
+      instances. *(2026-12-13: moved from preview, because previews can't sign
+      in: no `PUBLIC_ORIGIN`, so no providers. Identity align A5 already said
+      so; prep missed it.)*
 
 ## Slice 2: invite an editor
 
@@ -135,8 +138,10 @@ None of these changes a contract another layer depends on. Prep held.
 
 ### Still open for slice 2
 
-- [ ] By hand with two real GitHub accounts (prep §5, checks 1–5), locally.
-      Check 1 is the real OAuth round trip. Locally I only simulated it.
-- [ ] Preview deploy of `kshitij/feat/rooms` after this merges: checks 1–5,
-      plus slice 1's D4 (`POST /api/rooms` body on Vercel). The new routes
-      also read a body, so D4 covers them too.
+- [x] By hand with two real GitHub accounts (prep §5, checks 1–5), locally.
+      *(2026-12-13, done by the user.)*
+- [ ] ~~Preview deploy~~ **Production**, after `kshitij/feat/rooms` merges to
+      `main`: checks 1–5, plus slice 1's D4 (`POST /api/rooms` body on
+      Vercel). The new routes also read a body, so D4 covers them too.
+      Previews can't sign in (identity align A5), so the check moved to
+      production. If D4 fails there, creating rooms is broken until the fix.

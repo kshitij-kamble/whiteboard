@@ -377,7 +377,8 @@ browser profile for B:
    member list in Redis is unchanged).
 
 Then all five again on the integration branch's **preview deploy**, together
-with slice 1's open D4 check.
+with slice 1's open D4 check. *(Changed 2026-12-13: on **production** after
+the merge to `main`. Previews can't sign in, per identity align A5.)*
 
 ## 6. Undo
 
