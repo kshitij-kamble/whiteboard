@@ -52,6 +52,12 @@ export type MeResponse = { user: Me | null; providers: ProviderId[] };
 /** A room is a board: its id is the board id. Owner, editor or viewer is per member. */
 export type Role = "owner" | "editor" | "viewer";
 
+/**
+ * Who may change the board. Keep in step with `canWrite` in api/_lib/rooms.ts and the
+ * role check in APPLY_LUA: the server decides, this only shapes the UI.
+ */
+export const canWrite = (role: Role | null | undefined): boolean => role === "owner" || role === "editor";
+
 /** A room in "My rooms". `joined`: when you became a member (ms). */
 export type RoomSummary = { id: string; name: string; role: Role; joined: number };
 
@@ -123,8 +129,11 @@ export type ServerMessage =
     | { t: "snapshot"; shapes: Shape[]; acked: number; role: Role; room: { name: string } }
     /** Someone else's batch: only the ops that applied. */
     | { t: "ops"; ops: Op[]; from: string }
-    /** Your batch is applied, at this point in the order. */
-    | { t: "ack"; batch: number }
+    /**
+     * Your batch is applied, at this point in the order. `refused`: it wasn't, because
+     * you can't change this board (a viewer, or no longer a member). Drop it unapplied.
+     */
+    | { t: "ack"; batch: number; refused?: true }
     | { t: "cursor"; user: User; x: number; y: number }
     | { t: "leave"; userId: string }
     | { t: "pong" };

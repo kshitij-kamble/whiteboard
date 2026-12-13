@@ -37,6 +37,10 @@
             canvas[data-tool="text"] {
                 cursor: text;
             }
+            /* A viewer (slice 3): no tools, and a left-drag pans (input.ts). After the tool rules, so it wins. */
+            canvas[data-view-only] {
+                cursor: grab;
+            }
             canvas[data-tool="eraser"] {
                 /* A hollow circle about the size of the hit area (HIT_PX in tools.ts). */
                 cursor:
@@ -184,6 +188,14 @@
             #room-name:empty {
                 display: none;
             }
+            #view-only {
+                color: var(--ui-muted);
+                white-space: nowrap;
+            }
+            #view-only[hidden],
+            #tools[hidden] {
+                display: none;
+            }
             #rooms {
                 display: inline-grid;
                 place-items: center;
@@ -235,6 +247,16 @@
             }
             .invite-panel p {
                 margin: 0 0 12px;
+            }
+            .invite-section + .invite-section {
+                margin-top: 16px;
+                padding-top: 14px;
+                border-top: 1px solid var(--ui-border);
+            }
+            .invite-panel h3 {
+                margin: 0 0 4px;
+                font-size: 13px;
+                font-weight: 600;
             }
             .invite-panel p:last-child {
                 margin-bottom: 0;
@@ -475,7 +497,8 @@
     <body>
         <canvas id="board"></canvas>
 
-        <div id="tools" class="bar" role="toolbar" aria-label="Tools">
+        <!-- Hidden until a snapshot says we can edit (main.ts canEdit). -->
+        <div id="tools" class="bar" role="toolbar" aria-label="Tools" hidden>
             <button data-tool="select" title="Select (V)" aria-label="Select">
                 <svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z" /></svg>
             </button>
@@ -525,11 +548,12 @@
 
         <div id="session" class="bar">
             <span id="room-name"></span>
+            <span id="view-only" hidden>View only</span>
             <span id="status" title="Connecting…"></span>
             <span id="people"></span>
             <span id="name"></span>
             <button id="signout" title="Sign out">Sign out</button>
-            <button id="invite" title="Invite people to edit this board" hidden>Invite</button>
+            <button id="invite" title="Invite people to edit or view this board" hidden>Invite</button>
             <a id="rooms" href="/" title="All your boards">My rooms</a>
         </div>
 

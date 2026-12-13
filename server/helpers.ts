@@ -67,6 +67,8 @@ export type Client = {
     drop(): void;
     reconnect(): Promise<void>;
     close(): void;
+    /** Every ack this client has handled, in order. */
+    acks: { batch: number; refused: boolean }[];
 };
 
 export async function connect(url: string, board: string, cookie: string): Promise<Client> {
@@ -76,7 +78,10 @@ export async function connect(url: string, board: string, cookie: string): Promi
     const inbox: ServerMessage[] = [];
     const handle = (m: ServerMessage) => {
         if (m.t === "ops") c.doc.receive(m.ops);
-        if (m.t === "ack") c.doc.ack(m.batch);
+        if (m.t === "ack") {
+            c.acks.push({ batch: m.batch, refused: m.refused === true });
+            c.doc.ack(m.batch, m.refused === true);
+        }
     };
     const open = async () => {
         ws = new WebSocket(url, { headers: headersFor(url, cookie) });
@@ -119,6 +124,7 @@ export async function connect(url: string, board: string, cookie: string): Promi
         },
         reconnect: open,
         close: () => ws.close(),
+        acks: [],
     };
     await open();
     return c;

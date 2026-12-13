@@ -6,7 +6,7 @@
 
 | Topic | Phase | Updated | Backlog |
 |---|---|---|---|
-| [rooms-and-invites](phases/2026-12-07-rooms-and-invites/index.md) | implement | 2026-12-12 | b-20261207-001 |
+| [rooms-and-invites](phases/2026-12-07-rooms-and-invites/index.md) | implement | 2026-12-14 | b-20261207-001 |
 | [sync-model](phases/2026-12-03-sync-model/index.md) | reconcile | 2026-12-03 |  |
 | [canvas-camera](phases/2026-10-15-canvas-camera/index.md) | implement | 2026-10-18 |  |
 
@@ -35,6 +35,9 @@ open: 4 · in-progress: 1 · done: 3 · dropped: 0
 
 ## Recent activity
 
+- 2026-12-14 — Arc rooms-and-invites: slice 3 (view-only) implemented; 171 tests pass, mutation check and a three-browser check pass locally; real-account and production checks remain
+- 2026-12-14 — Arc rooms-and-invites: slice 3 aligned, green light after patches P12–P15 (viewers pan with a left-drag)
+- 2026-12-14 — Arc rooms-and-invites: slice 3 (view-only) prep written; branch kshitij/feat/rooms-viewers
 - 2026-12-12 — Arc rooms-and-invites: slice 2 implemented; 152 tests pass, browser check passes locally; checks with real GitHub accounts and the preview deploy remain
 - 2026-12-12 — Arc rooms-and-invites: slice 2 aligned, green light after patches P7–P11 (#25 extended to invite-link creation)
 - 2026-12-12 — Arc rooms-and-invites: slice 2 (invite an editor) prep written; branch kshitij/feat/rooms-invite
@@ -42,6 +45,3 @@ open: 4 · in-progress: 1 · done: 3 · dropped: 0
 - 2026-12-07 — Arc identity: reconciled, done (#21); criteria 1–5 met; backlog #23 display name, #24 sign out everywhere, #25 rate-limit sign-in
 - 2026-12-07 — ADR 0005 accepted: Identify users by hand-built OAuth sign-in with server sessions in Redis
 - 2026-12-07 — Backlog b-20261207-001 added (#19): rooms with owner, invites and roles
-- 2026-12-07 — Backlog b-20261203-002 done (#16): new sync verified on Vercel + Upstash across two live instances
-- 2026-12-03 — Backlog b-20261203-002 added (#16): check the new sync on Vercel
-- 2026-12-03 — Arc sync-model: implemented and reconciled; 9 break-it rows pass on memory and two Redis instances; criterion 10 (user explains) and production check (#16) remain

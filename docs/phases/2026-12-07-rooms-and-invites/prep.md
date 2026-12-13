@@ -398,3 +398,189 @@ case from ADR 0004.
   any AC.
 
 **Settled in align (2026-12-12):** P7–P11 applied (P11 extended #25).
+
+# Slice 3: view-only
+
+_Prepped 2026-12-14. Slice 2's production checks 1–5 are still open (D4
+passed on production on 2026-12-13). Slice 3 doesn't depend on them: it
+changes the apply step and the toolbar, not the invite round trip._
+
+**AC covered:** 2 (view-only half: the owner invites someone with view-only
+access), 4 (a viewer sees every change live, the tools are disabled, and the
+server rejects their ops), 8 (a viewer has nothing to undo).
+**Definition of done:** "a view-only member's ops are refused, on both the
+memory and Redis stores" and the viewer half of "two-browser check with an
+owner plus an editor plus a viewer".
+
+**Not in this slice:** removal (slice 4), changing a member's role, and a
+members list.
+
+Branch `kshitij/feat/rooms-viewers`, off `main`. **No integration branch**
+this time. Until now a viewer link was refused with a `400`, so production
+never had viewers without the write check. This slice adds the check and the
+link together, in one PR.
+
+## 1. The write check (ADR 0006: "writes are checked inside the apply step")
+
+The rule, the same in both stores: **a batch is applied only if the sender
+is `owner` or `editor` in `wb:members:<board>` at the moment it's applied.**
+Anything else is refused: a viewer, someone who isn't a member, or (later,
+slice 4) someone who was removed while their batch was on its way.
+
+- **Redis.** `APPLY_LUA` gets `wb:members:<board>` as `KEYS[5]` and the
+  sender's uid as one more `ARGV`. `numberOfKeys` goes from 4 to 5. The
+  order inside the script:
+  1. **Duplicate check, unchanged.** `batch <= acked` → acked again with no
+     ops. This stays first: a batch applied earlier stays applied.
+  2. **Role check.** `HGET members uid` not `owner` or `editor` →
+     `PUBLISH` the event with `"refused":true` and no ops, `return -1`.
+     **The batch isn't written to `wb:acks`** and **`wb:seq` doesn't move.**
+     The refusal is **published, not sent straight to the socket**, so it
+     stays in order with the sender's earlier acks (align A16, P12). Say so in
+     a comment on this branch and on the memory twin.
+  3. Apply as today.
+- **Memory.** `memoryStore` takes one more argument,
+  `canWrite(board, uid): boolean`, which reads the memory room store's
+  members map **synchronously**. The memory room store is built after
+  `memoryStore` (it needs `m.has`), so it's kept in its own variable
+  (`memRooms`) and the argument is a closure that reads it when called
+  (align P13). The rule is one helper in `shared/protocol.ts`,
+  `canWrite(role) = role === "owner" || role === "editor"`, used by the
+  memory store and by `canEdit` on the client. Lua keeps its own copy. `apply` calls it with no `await` between the
+  check and the write, like the rest of `apply`. The memory room store gets a
+  `roleOf(board, uid): Role | null` that isn't on the `RoomStore` interface.
+  The Redis side doesn't need one.
+- **Node doesn't check `client.role` before applying.** That would be a
+  fourth copy of the rule, and a stale one (the role is read at join). The
+  store is the only place that decides (ADR 0006: "the access rule exists in
+  three places", and it stays three).
+
+### Why a refused batch is neither acked nor recorded
+
+ADR 0006 says "a refused batch is acked with no ops, so the client rebases it
+away". **That isn't what the client does today.** `doc.ack()` applies the
+in-flight batch's own ops to `confirmed`, because the server applies ops by
+the same deterministic rules (`applyOp`). A plain empty ack would make the
+viewer's edit stick on their screen until a reload. So:
+
+- **A new ack flag.** `ServerMessage` gets
+  `{ t: "ack"; batch: number; refused?: true }`. `Applied` gets
+  `refused?: boolean`. `deliverApplied` passes it on to the sender, and sends
+  nothing to anyone else (as with any empty batch).
+- **`doc.ack(batch, refused)`** drops the in-flight batch **without**
+  applying its ops, and rebuilds those ids from `confirmed`. That's the
+  rebase the ADR meant. **Undo history is left alone.** The undo steps still
+  point at shapes that never became real, so `doc` also clears both stacks
+  when a batch is refused. A viewer has no steps anyway (AC 8), so this only
+  matters if the UI gate fails.
+- **Not recording the refusal in `wb:acks`.** If a refused batch were
+  recorded, a resend after a reconnect would hit the duplicate check and get
+  a *plain* ack, and the client would apply the edit after all. Not recording
+  it means a resend is checked again and refused again.
+
+The ADR's wording stays: it describes the intent. Implement notes the extra
+flag.
+
+## 2. HTTP routes
+
+- `POST /api/rooms/:id/invites` accepts `{ role: "viewer" }`. The `400` for
+  `"viewer"` goes, along with its comment. `"owner"` and anything else stay
+  `400`.
+- The routes don't change otherwise. `wb:roominv:<id>` already holds one
+  pointer per role, so an editor link and a viewer link live side by side,
+  and resetting one leaves the other alone.
+- `ACCEPT_LUA` and the memory twin already never lower a role. An editor
+  who opens a viewer link stays an editor. A viewer who opens an editor link
+  becomes an editor (by design: the owner sent it).
+
+## 3. Sync contract
+
+| Message | Change |
+|---|---|
+| `snapshot` | none: it already carries `role` |
+| `ack` | `refused?: true` (§1) |
+| `ops`, `cursor` | none. A viewer **does** send cursors: the others see where they're looking |
+
+A viewer's open socket isn't told if they're upgraded to editor. They get the
+new role at the next snapshot (a reload or a reconnect). Writes are allowed
+from the moment of the upgrade, because the check reads Redis.
+
+## 4. Client
+
+**One flag, `canEdit = canWrite(role)`**, set on every
+`snapshot` in `main.ts`. Until the first snapshot it's `false`.
+
+- **Toolbar:** with `canEdit` false, the drawing tools, colours, widths, fill,
+  undo, redo and delete are hidden, and a **"View only"** label shows in
+  `#session`, next to the room name. Panning and zoom stay (they're
+  `input.ts`, not tools). **With `canEdit` false, a left-drag on the canvas
+  pans** and the cursor is the grab hand (align P15).
+- **`tools.ts`:** `ToolDeps` gets `canEdit(): boolean`. `onPointerDown` and
+  `onDoubleClick` return straight away when it's false, before any `preview`
+  or `commit`. The pointer still moves, so cursors are still sent.
+- **Keyboard:** with `canEdit` false, every shortcut except Escape is
+  ignored: tool keys, undo, redo, Ctrl+A and Delete.
+- **Invite panel (`invite-panel.ts`):** two sections, one per role, each with
+  the slice 2 states (none, just made, active until …):
+  - "Can edit: anyone who signs in with this link can draw."
+  - "Can view: anyone who signs in with this link can watch, but not change
+    anything."
+  `GET` already returns both roles.
+- **`start.ts`:** no change. "Can view" is already in `ROLE_LABEL`.
+
+## 5. Tests
+
+In `server/invites.test.ts` (or a new `server/viewers.test.ts` if that file
+gets long), `describe.each` over memory and Redis:
+
+| # | Test | AC / DoD |
+|---|---|---|
+| 1 | The owner makes a viewer link: `201`. `GET` lists both roles when both exist. Resetting the viewer link leaves the editor link working | 2 |
+| 2 | C accepts the viewer link: `role: "viewer"` in My rooms and in the snapshot | 2, 7 |
+| 3 | **Two clients:** A draws, C receives the op | 4 |
+| 4 | **C's batch is refused:** C sends a `put`. C gets `{ t: "ack", batch, refused: true }`. A gets nothing. A fresh join shows the board without C's shape | 4, DoD |
+| 5 | **A refused batch stays refused on resend:** C sends the same batch again (a reconnect) and is refused again, never plainly acked | 4 |
+| 6 | **A refusal doesn't move the order:** `seq` is the same before and after a refused batch, and A's next batch applies normally | |
+| 7 | **No lowering:** B (editor) accepts the viewer link and stays an editor. C (viewer) accepts the editor link and becomes an editor, and C's next batch is applied | 2 |
+| 8 | **Not a member at all (Redis only):** `HDEL wb:members:<board> <uid>` (stand-in for slice 4), then that socket's batch is refused. Slice 4 runs it on both stores through `removeMember` (align P14) | ADR 0006 |
+| 9 | **Redis only, across instances:** C's batch sent to instance 2 is refused, while A's on instance 1 is applied | |
+
+Client (`client/src/doc.test.ts`):
+
+| # | Test |
+|---|---|
+| 10 | `ack(batch, true)` drops the in-flight batch without applying it: the shape is gone from `ordered()`, and confirmed shapes are untouched |
+| 11 | A refused ack clears undo and redo |
+
+**By hand (definition of done),** on localhost with three browser profiles
+(A owner, B editor, C viewer), and again on production after the merge:
+1. A makes a viewer link. C opens it signed out, signs in, and lands on the
+   board with "View only" and no drawing tools.
+2. A and B draw. C sees both within about 1 s. A and B see C's cursor.
+3. C tries everything: clicking and dragging on the canvas, every shortcut
+   (P, R, Ctrl+Z, Ctrl+A then Delete). Nothing changes on any screen.
+4. **The server refusal, by hand:** in C's console,
+   `wb.doc.commit([shape], [])` with a made-up shape. It flashes on C's screen
+   and disappears. A and B never see it, and it isn't there after a reload.
+5. C reloads: still view only. C's My rooms shows "Can view".
+6. C left-drags on the canvas: the board pans, nothing is drawn or selected.
+
+## 6. Undo
+
+AC 8: the UI gate means a viewer never calls `commit`, so there's nothing to
+undo. If something gets through anyway, the refused ack clears the history
+(§1).
+
+## Risks for align
+
+- **R4. The ADR's "acked with no ops" isn't enough** with today's client
+  (§1). The fix adds a flag to `ack`, not a new message. Worth checking
+  against ADR 0004's batch and ack rules.
+- **R5. Refused batches aren't recorded.** A viewer can make the server run
+  the script again and again by sending batches. Each costs one `HGET`, and
+  the existing ops-per-message limit still applies. Rate limits are #25.
+- **R6. Upgrade on a live socket** (§3): C's toolbar stays view only until a
+  reload. Acceptable: upgrades only happen through a new link, which already
+  means opening a page.
+
+**Settled in align (2026-12-14):** P12–P15 applied.
