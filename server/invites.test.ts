@@ -198,19 +198,25 @@ describe.each([
         do {
             const [next, keys] = await r.scan(cursor, "COUNT", 500);
             cursor = next;
-            for (const key of keys) {
+            // One round trip per batch, not per key: the shared test Redis
+            // accumulates keys across runs, and per-key reads outgrow the timeout.
+            const typeOf = keys.reduce((p, k) => p.type(k), r.pipeline());
+            const types = ((await typeOf.exec()) ?? []).map(([, t]) => t as string);
+            const read = keys.reduce((p, k, i) => {
+                const type = types[i];
+                return type === "hash" ? p.hgetall(k)
+                    : type === "string" ? p.get(k)
+                    : type === "zset" ? p.zrange(k, 0, -1)
+                    : type === "set" ? p.smembers(k)
+                    : type === "list" ? p.lrange(k, 0, -1)
+                    : p.echo("");
+            }, r.pipeline());
+            const values = ((await read.exec()) ?? []).map(([, v]) => v);
+            keys.forEach((key, i) => {
                 seen++;
                 expect(key).not.toContain(token);
-                const type = await r.type(key);
-                const value =
-                    type === "hash" ? JSON.stringify(await r.hgetall(key))
-                    : type === "string" ? await r.get(key)
-                    : type === "zset" ? JSON.stringify(await r.zrange(key, 0, -1))
-                    : type === "set" ? JSON.stringify(await r.smembers(key))
-                    : type === "list" ? JSON.stringify(await r.lrange(key, 0, -1))
-                    : "";
-                expect(value ?? "").not.toContain(token);
-            }
+                expect(JSON.stringify(values[i] ?? "")).not.toContain(token);
+            });
         } while (cursor !== "0");
         expect(seen).toBeGreaterThan(0);
         expect(await r.exists(`wb:roominv:${room.id}`)).toBe(1);
