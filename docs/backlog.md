@@ -112,3 +112,20 @@ limiter.
 Also `POST /api/rooms/:id/invites` (rooms slice 2, align A13): each reset
 writes a `wb:invite:<sha>` key that lives 7 days. Cap link creation per room
 in the same limiter.
+
+## test-redis-leftovers  <!-- id: b-20261213-001 -->
+- **tag:** tech-debt
+- **status:** open
+- **created:** 2026-12-13
+- **linked-phase:**
+- **issue:** #31
+- **title:** Tests leave their keys in local Redis
+
+The Redis-backed tests write users, sessions, rooms and boards to local Redis
+(`localhost:6379`, database 0) and never delete them. About 3,200 keys had
+built up by 2026-12-13, and every run adds more. That slowed the
+plaintext-token test past its 5 s timeout (fixed in #30 by batching its
+reads), and it buries local dev data among test junk.
+
+Proposed fix: tests use their own database (`redis://localhost:6379/15`) and
+flush it before a run, so dev data in database 0 stays untouched.

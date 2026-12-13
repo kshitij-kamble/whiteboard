@@ -12,7 +12,7 @@
 
 ## Backlog
 
-open: 3 · in-progress: 1 · done: 3 · dropped: 0
+open: 4 · in-progress: 1 · done: 3 · dropped: 0
 
 **In progress**
 
@@ -23,6 +23,7 @@ open: 3 · in-progress: 1 · done: 3 · dropped: 0
 - `b-20261207-002` **Choose a display name** (feature) #23
 - `b-20261207-003` **Sign out of every device** (feature) #24
 - `b-20261207-004` **Rate-limit sign-in routes** (tech-debt) #25
+- `b-20261213-001` **Tests leave their keys in local Redis** (tech-debt) #31
 
 ## Recent decisions
 
