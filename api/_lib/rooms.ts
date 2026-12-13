@@ -42,6 +42,12 @@ const TOKEN_MAX = 100;
 /** Accepting an invite never lowers a role: an owner who opens their own link stays owner. */
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
 
+/**
+ * The write rule (ADR 0006): only an owner or an editor changes the board. Keep in step
+ * with `canWrite` in shared/protocol.ts (the client) and the role check in APPLY_LUA.
+ */
+export const canWrite = (role: Role | null | undefined): boolean => role === "owner" || role === "editor";
+
 /** 128 random bits, 22 characters: matches BOARD_ID, and can't be guessed. */
 const newRoomId = () => randomBytes(16).toString("base64url");
 
@@ -80,7 +86,10 @@ export interface RoomStore {
  * `hasBoard`: does this board have data (shapes, or ever had an edit)? It must not
  * count a board that was only looked at (align A1).
  */
-export function memoryRoomStore(hasBoard: (id: string) => boolean, now = () => Date.now()): RoomStore {
+export function memoryRoomStore(
+    hasBoard: (id: string) => boolean,
+    now = () => Date.now(),
+): RoomStore & { roleOf(id: string, uid: string): Role | null } {
     const rooms = new Map<string, { name: string; owner: string; created: number }>();
     const members = new Map<string, Map<string, Role>>();
     const mine = new Map<string, Map<string, number>>();
@@ -98,6 +107,8 @@ export function memoryRoomStore(hasBoard: (id: string) => boolean, now = () => D
     };
 
     return {
+        /** Synchronous, for the memory sync store's write check. Not on `RoomStore`: Redis reads in Lua. */
+        roleOf: (id, uid) => members.get(id)?.get(uid) ?? null,
         async create(uid, name) {
             const id = newRoomId();
             const t = now();
@@ -437,10 +448,8 @@ async function handleInvites(
         if (!who) return send(res, 401, { error: "signed-out" });
         const body = await jsonBody(req, res);
         if (body === NO_BODY) return;
-        // Editor links only until slice 3: without the write check in the apply
-        // script, a "viewer" could still draw.
         const role = field(body, "role" satisfies keyof CreateInviteRequest);
-        if (role !== "editor") return send(res, 400, { error: "role" });
+        if (role !== "editor" && role !== "viewer") return send(res, 400, { error: "role" });
         const made = await rooms.createInvite(id, who.user.id, role);
         if (!made) return send(res, 403, { error: "not-owner" });
         const out: CreateInviteResponse = { token: made.token, role, expires: made.expires };

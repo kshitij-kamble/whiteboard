@@ -145,3 +145,85 @@ None of these changes a contract another layer depends on. Prep held.
       Vercel). The new routes also read a body, so D4 covers them too.
       Previews can't sign in (identity align A5), so the check moved to
       production. If D4 fails there, creating rooms is broken until the fix.
+
+## Slice 3: view-only
+
+_Implemented 2026-12-14._ Branch `kshitij/feat/rooms-viewers`, off `main`,
+with no integration branch (prep: the write check and the viewer link ship
+together).
+
+### What was built
+
+| Prep | Where |
+|---|---|
+| §1 Redis write check: `KEYS[5]` members, sender uid in `ARGV`, refusal published with `"refused":true`, not recorded, `seq` unchanged | `APPLY_LUA` and `redisStore().apply` in `api/ws.ts`; `numberOfKeys` 4 → 5 |
+| §1 memory twin, synchronous `canWrite` | `memoryStore(on, canWrite)` in `api/ws.ts`; `memoryRoomStore().roleOf` in `api/_lib/rooms.ts` |
+| P12 why the refusal is published, not sent straight back | comment above `APPLY_LUA` and on the memory refusal |
+| P13 store order: a closure over `memRooms` | `createSyncServer` |
+| §1 `refused` on `ack`, `Applied.refused`, `deliverApplied` | `shared/protocol.ts`, `api/ws.ts` |
+| §1 `doc.ack(batch, refused)`: drop unapplied, rebuild, clear undo and redo | `client/src/doc.ts` |
+| §2 `{ role: "viewer" }` accepted | `handleInvites` in `api/_lib/rooms.ts` |
+| §4 `canEdit`, toolbar hidden, "View only", keyboard gate | `client/src/main.ts` (`setCanEdit`), `client/index.html` |
+| §4 `ToolDeps.canEdit` gates `onPointerDown` and `onDoubleClick` | `client/src/tools.ts` |
+| P15 a viewer's left-drag pans, grab cursor | `startsPan(…, viewOnly)` and `attachInput(…, viewOnly)` in `client/src/input.ts`; `canvas[data-view-only]` |
+| §4 Invite panel, one section per role | `client/src/invite-panel.ts` (rewritten around `section(role)`) |
+| §5 tests 1–9 | `server/viewers.test.ts` (new); 8 and 9 on Redis only (P14) |
+| §5 tests 10, 11 | `client/src/doc.test.ts` ("a refused ack") |
+
+**Tests:** `npm run test:run` passes 171 tests with 7 skipped (the Redis-only
+tests in their in-memory run), against local Redis. `npm run typecheck` and
+`vite build` are clean. Also a `startsPan` test for view only in
+`input.test.ts`, and invites test 9 no longer expects `400` for a viewer
+link.
+
+**Mutation check:** with both write checks off (Lua `if false`, memory
+`if (false)`), 8 viewer tests fail: 4–6 on both stores, plus 8 and 9. With
+them restored, all pass.
+
+**Browser check (local, Chrome).** As in slice 2: three loopback hosts
+(`127.0.0.1`, `.2`, `.3`), one Vite on each (bound to loopback only), one sync
+server on local Redis, test sessions written to Redis. A owner, B editor,
+C viewer. Prep by-hand checks:
+1. ✓ C opens the viewer link signed out and sees "Sign in to join the board
+   you were invited to". After signing in (cookie set), C lands on the board
+   with "View only", no toolbar, and the viewer help text.
+2. ✓ A and B draw with the pen. C sees both strokes and both cursors
+   straight away. A sees C's cursor.
+3. ✓ C presses P, R, Ctrl+Z, Ctrl+A, Delete and drags on the canvas:
+   nothing changes, C still has 2 shapes and nothing to undo.
+4. ✓ `wb.doc.commit([shape], [])` in C's console: shown at once, gone within
+   1 s, nothing to undo. A never saw it. Redis holds only the 2 strokes, at
+   `seq` 2.
+5. ✓ C reloads: still view only. `/api/rooms` gives C `role: "viewer"`.
+6. ✓ C's left-drags pan the board, with the grab cursor.
+
+A's Invite panel shows "Can edit" and "Can view", each with "A link is
+active until …". No console errors in any tab. Afterwards I deleted the test
+sessions.
+
+### Divergences from prep
+
+- **D12. `canWrite` is two copies, not one.** P13 said to put one helper in
+  `shared/protocol.ts` for the server and the client. `api/` can only import
+  *types* from outside it (runtime imports aren't bundled on Vercel), so the
+  server has its own copy in `api/_lib/rooms.ts`. Each copy has a "keep in
+  step" note, like the close codes. With Lua, that's three copies of the
+  rule, all covered by tests 4–9.
+- **D13. The whole `#tools` bar is hidden, and starts hidden in the HTML.**
+  It holds exactly what prep lists (tools, colours, widths, fill, undo, redo,
+  delete), so hiding the bar is the same thing, and nobody sees a toolbar
+  flash before the snapshot. The help line changes too: "Drag or scroll to
+  pan" for a viewer.
+- **D14. `Client.acks` in `server/helpers.ts`.** A log of every ack and
+  whether it was refused, so tests 4–9 can say exactly what the sender heard.
+- **D15. Invite panel errors.** If loading the links fails, the whole panel
+  shows Retry. If making a link fails, only that role's section does.
+
+None of these changes a contract. Prep held.
+
+### Still open for slice 3
+
+- [ ] By hand with real GitHub accounts (owner, editor, viewer), locally:
+      checks 1–6.
+- [ ] Production, after the merge: checks 1–6. Slice 2's production checks
+      1–5 are still open too, and can run in the same session.

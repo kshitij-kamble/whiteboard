@@ -5,6 +5,7 @@
 //   Ctrl + wheel / pinch → zoom around the cursor (pinch arrives as wheel with ctrlKey: true)
 //   Space + left drag    → pan; releasing Space mid-drag ends the pan
 //   middle-button drag   → pan
+//   left drag, view only → pan (a viewer has no tools to use it for; slice 3, align P15)
 //
 // The pure helpers at the top are tested in input.test.ts. attachInput is DOM
 // wiring, checked by hand in the browser.
@@ -56,10 +57,11 @@ export function wheelZoomFactor(deltaYPx: number): number {
 
 /**
  * Whether a pointerdown should start a pan: the middle button always, the main
- * button only while Space is held. The left button on its own stays free for tools.
+ * button while Space is held or when there are no tools (view only). Otherwise the
+ * left button stays free for tools.
  */
-export function startsPan(button: number, spaceHeld: boolean): boolean {
-    return button === 1 || (button === 0 && spaceHeld);
+export function startsPan(button: number, spaceHeld: boolean, viewOnly = false): boolean {
+    return button === 1 || (button === 0 && (spaceHeld || viewOnly));
 }
 
 /** True when keyboard focus is somewhere that types text, so Space must type a space. */
@@ -77,7 +79,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
  *   when the cursor leaves the canvas.
  * - Space (on window): held = main-button drags pan. Releasing it mid-drag ends the pan.
  */
-export function attachInput(canvas: HTMLCanvasElement, camera: CameraStore): () => void {
+export function attachInput(canvas: HTMLCanvasElement, camera: CameraStore, viewOnly: () => boolean = () => false): () => void {
     let spaceHeld = false;
     /** The drag in progress: which pointer, and where it was last (client px). */
     let pan: { pointerId: number; lastX: number; lastY: number } | null = null;
@@ -108,7 +110,7 @@ export function attachInput(canvas: HTMLCanvasElement, camera: CameraStore): () 
     };
 
     const onPointerDown = (event: PointerEvent) => {
-        if (pan || !startsPan(event.button, spaceHeld)) return;
+        if (pan || !startsPan(event.button, spaceHeld, viewOnly())) return;
         event.preventDefault();
         canvas.setPointerCapture(event.pointerId);
         pan = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY };

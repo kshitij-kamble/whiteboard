@@ -50,6 +50,8 @@ export type ToolDeps = {
     onPointer(world: Point): void;
     /** After drawing a shape, go back to the select tool? (Keeps pen and shapes sticky; text returns.) */
     onTextDone(): void;
+    /** False for a viewer: no gesture starts, so nothing is previewed or committed. */
+    canEdit(): boolean;
 };
 
 /** Hit tolerance in screen pixels. */
@@ -192,7 +194,7 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
     // ------------------------------------------------------------ pointer handlers
 
     const onPointerDown = (event: PointerEvent) => {
-        if (event.defaultPrevented || event.button !== 0 || gesture) return;
+        if (event.defaultPrevented || event.button !== 0 || gesture || !deps.canEdit()) return;
         const p = toWorld(event);
         const camera = deps.camera();
         const tool = deps.tool();
@@ -358,7 +360,7 @@ export function attachTools(deps: ToolDeps): { editText(shape: Shape): void } {
     };
 
     const onDoubleClick = (event: MouseEvent) => {
-        if (deps.tool() !== "select") return;
+        if (deps.tool() !== "select" || !deps.canEdit()) return;
         const p = toWorld(event);
         const hit = topHit(doc.ordered(), p, HIT_PX / deps.camera().zoom);
         if (hit?.type === "text") openEditor(p, hit);

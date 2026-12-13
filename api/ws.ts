@@ -37,7 +37,7 @@ import {
     REVOKE_CHANNEL, configFromEnv, handleHttp, identify, memoryAuthStore, redisAuthStore, sameOrigin, toMe,
     type AuthConfig, type AuthStore,
 } from "./_lib/auth.ts";
-import { handleRooms, memoryRoomStore, redisRoomStore, type RoomStore } from "./_lib/rooms.ts";
+import { canWrite, handleRooms, memoryRoomStore, redisRoomStore, type RoomStore } from "./_lib/rooms.ts";
 import type { ClientMessage, Op, Role, ServerMessage, Shape, User } from "../shared/protocol.ts";
 
 // Keep in step with shared/protocol.ts (runtime values can't be imported from there).
@@ -60,7 +60,7 @@ const SHAPE_FIELDS = ["id", "type", "x", "y", "w", "h", "points", "text", "fontS
 // ---------------------------------------------------------------- stores
 
 /** A batch the board has applied, at position `seq` in its order. `ops`: only those that applied. */
-type Applied = { board: string; seq: number; session: string; batch: number; ops: Op[]; from: string };
+type Applied = { board: string; seq: number; session: string; batch: number; ops: Op[]; from: string; refused?: boolean };
 /** Cursors and leaves: not stored, order doesn't matter. */
 type Presence = { origin: string; board: string; msg: ServerMessage; exceptSocket: string };
 
@@ -100,7 +100,11 @@ function applyToMap(shapes: Map<string, Shape>, op: Op): boolean {
     }
 }
 
-function memoryStore(on: StoreEvents): Store & { has(board: string): boolean } {
+/** `canWrite`: may `uid` change `board` right now? Read synchronously, inside `apply`. */
+function memoryStore(
+    on: StoreEvents,
+    canWrite: (board: string, uid: string) => boolean,
+): Store & { has(board: string): boolean } {
     type Board = { shapes: Map<string, Shape>; seq: number; acks: Map<string, number> };
     const boards = new Map<string, Board>();
     const get = (id: string) => {
@@ -125,6 +129,12 @@ function memoryStore(on: StoreEvents): Store & { has(board: string): boolean } {
                 on.applied({ board, seq: b.seq, session, batch, ops: [], from }); // already applied: ack again
                 return;
             }
+            // The write check (ADR 0006). Not recorded in `acks`: a resend is checked again.
+            // Through `on.applied` like any outcome, so it stays in order with earlier acks.
+            if (!canWrite(board, from)) {
+                on.applied({ board, seq: b.seq, session, batch, ops: [], from, refused: true });
+                return;
+            }
             const applied = ops.filter((op) => applyToMap(b.shapes, op));
             b.acks.set(session, batch);
             on.applied({ board, seq: ++b.seq, session, batch, ops: applied, from });
@@ -143,25 +153,38 @@ function memoryStore(on: StoreEvents): Store & { has(board: string): boolean } {
 // Old boards (wb:board:<b>, shape id → whole shape JSON) are migrated on first load.
 
 /**
- * KEYS: shapes, ids, seq, acks. ARGV: session, batch, channel, event prefix, max shapes,
- * acks ttl, n, n field names, then per op: kind, id, op JSON, m, m × (field, value JSON).
+ * KEYS: shapes, ids, seq, acks, members. ARGV: session, batch, channel, event prefix,
+ * max shapes, acks ttl, sender uid, n, n field names, then per op: kind, id, op JSON,
+ * m, m × (field, value JSON).
+ *
+ * Order: an already-applied batch is acked again; then the write check (ADR 0006): unless
+ * the sender is owner or editor *now*, nothing is applied or recorded, and the refusal is
+ * published. Published, not returned for Node to send straight back: the acks for the
+ * sender's earlier batches come through pub/sub, and a direct refusal could overtake
+ * them, leaving the client's batch stuck in flight (align A16). Not recorded in `acks`,
+ * so a resend after a reconnect is checked, and refused, again.
  */
 const APPLY_LUA = `
-local shapes, ids, seqk, acks = KEYS[1], KEYS[2], KEYS[3], KEYS[4]
+local shapes, ids, seqk, acks, members = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
 local session, batch, channel, prefix = ARGV[1], tonumber(ARGV[2]), ARGV[3], ARGV[4]
-local max, ttl, nfields = tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7])
+local max, ttl, uid, nfields = tonumber(ARGV[5]), tonumber(ARGV[6]), ARGV[7], tonumber(ARGV[8])
 local acked = tonumber(redis.call('HGET', acks, session) or '0')
 if batch <= acked then
     redis.call('PUBLISH', channel, prefix .. ',"seq":' .. (redis.call('GET', seqk) or '0') .. ',"ops":[]}')
     return 0
 end
+local role = redis.call('HGET', members, uid)
+if role ~= 'owner' and role ~= 'editor' then
+    redis.call('PUBLISH', channel, prefix .. ',"seq":' .. (redis.call('GET', seqk) or '0') .. ',"ops":[],"refused":true}')
+    return -1
+end
 local function clear(id)
     local f = {}
-    for j = 1, nfields do f[j] = id .. '|' .. ARGV[7 + j] end
+    for j = 1, nfields do f[j] = id .. '|' .. ARGV[8 + j] end
     redis.call('HDEL', shapes, unpack(f))
 end
 local applied = {}
-local i = 8 + nfields
+local i = 9 + nfields
 while i <= #ARGV do
     local kind, id, json, m = ARGV[i], ARGV[i + 1], ARGV[i + 2], tonumber(ARGV[i + 3])
     local exists = redis.call('SISMEMBER', ids, id) == 1
@@ -226,6 +249,8 @@ function redisStore(url: string, instance: string, on: StoreEvents): Store & { r
     const PRESENCE = "wb:relay";
     const keys = (b: string) => ({
         shapes: `wb:shapes:${b}`, ids: `wb:ids:${b}`, seq: `wb:seq:${b}`, acks: `wb:acks:${b}`, old: `wb:board:${b}`,
+        // Owned by api/_lib/rooms.ts; read here only by the write check in APPLY_LUA.
+        members: `wb:members:${b}`,
     });
     const redis = new Redis(url, { maxRetriesPerRequest: 3 });
     // A subscribed connection can't run other commands, so it gets its own.
@@ -233,7 +258,7 @@ function redisStore(url: string, instance: string, on: StoreEvents): Store & { r
     redis.on("error", (e) => console.error("[redis]", e.message));
     sub.on("error", (e) => console.error("[redis sub]", e.message));
     // defineCommand runs EVALSHA and falls back to EVAL when Redis has lost the script.
-    redis.defineCommand("wbApply", { numberOfKeys: 4, lua: APPLY_LUA });
+    redis.defineCommand("wbApply", { numberOfKeys: 5, lua: APPLY_LUA });
     redis.defineCommand("wbLoad", { numberOfKeys: 3, lua: LOAD_LUA });
     redis.defineCommand("wbMigrate", { numberOfKeys: 3, lua: MIGRATE_LUA });
     const scripts = redis as unknown as Scripts;
@@ -288,7 +313,7 @@ function redisStore(url: string, instance: string, on: StoreEvents): Store & { r
         async apply(board, session, batch, ops, from) {
             const k = keys(board);
             const prefix = JSON.stringify({ board, session, batch, from }).slice(0, -1);
-            const args: (string | number)[] = [session, batch, APPLIED, prefix, MAX_SHAPES_PER_BOARD, ACKS_TTL_S];
+            const args: (string | number)[] = [session, batch, APPLIED, prefix, MAX_SHAPES_PER_BOARD, ACKS_TTL_S, from];
             args.push(SHAPE_FIELDS.length, ...SHAPE_FIELDS);
             for (const op of ops) {
                 const fields = Object.entries(op.k === "put" ? op.shape : op.k === "set" ? op.props : {}).filter(
@@ -297,7 +322,7 @@ function redisStore(url: string, instance: string, on: StoreEvents): Store & { r
                 args.push(op.k, op.k === "put" ? op.shape.id : op.id, JSON.stringify(op), fields.length);
                 for (const [f, v] of fields) args.push(f, JSON.stringify(v));
             }
-            await scripts.wbApply(k.shapes, k.ids, k.seq, k.acks, ...args);
+            await scripts.wbApply(k.shapes, k.ids, k.seq, k.acks, k.members, ...args);
         },
         publishPresence(p) {
             redis.publish(PRESENCE, JSON.stringify(p)).catch((e) => console.error("[redis publish]", e));
@@ -418,7 +443,7 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
 
     const deliverApplied = (c: Client, e: Applied) => {
         // By session, not socket: a batch sent before a reconnect is acked on the new socket.
-        if (e.session === c.session) send(c, { t: "ack", batch: e.batch });
+        if (e.session === c.session) send(c, e.refused ? { t: "ack", batch: e.batch, refused: true } : { t: "ack", batch: e.batch });
         else if (e.seq > c.snapSeq && e.ops.length) send(c, { t: "ops", ops: e.ops, from: e.from });
     };
 
@@ -450,10 +475,13 @@ export function createSyncServer(options: { redisUrl?: string; auth?: AuthConfig
         auth = redisAuthStore(r.redis);
         roomStore = redisRoomStore(r.redis, boardDataKeys, options.now);
     } else {
-        const m = memoryStore(events);
+        // The sync store needs the room store's members, and the room store needs to know
+        // which boards have data: the closure reads `memRooms` when called, after both exist.
+        const m = memoryStore(events, (board, uid) => canWrite(memRooms.roleOf(board, uid)));
+        const memRooms = memoryRoomStore((board) => m.has(board), options.now);
         store = m;
         auth = memoryAuthStore((hash) => events.revoked(hash));
-        roomStore = memoryRoomStore((board) => m.has(board), options.now);
+        roomStore = memRooms;
     }
 
     const presence = (board: string, msg: ServerMessage, exceptSocket: string) => {

@@ -54,5 +54,11 @@ describe("startsPan", () => {
     test("right button never pans", () => {
         expect(startsPan(2, false)).toBe(false);
         expect(startsPan(2, true)).toBe(false);
+        expect(startsPan(2, false, true)).toBe(false);
+    });
+
+    test("view only: the main button pans without Space (rooms slice 3, align P15)", () => {
+        expect(startsPan(0, false, true)).toBe(true);
+        expect(startsPan(0, false, false)).toBe(false);
     });
 });

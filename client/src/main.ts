@@ -9,7 +9,7 @@ import { attachTools, type Style, type ToolName, type ToolState } from "./tools.
 import { createViewport } from "./viewport.ts";
 import { currentMe, showTurnedAway, signOut } from "./signin.ts";
 import { attachInvitePanel } from "./invite-panel.ts";
-import type { Role, Shape, User } from "../../shared/protocol.ts";
+import { canWrite, type Role, type Shape, type User } from "../../shared/protocol.ts";
 
 const canvasEl = document.querySelector<HTMLCanvasElement>("#board");
 if (!canvasEl) throw new Error('index.html is missing <canvas id="board">');
@@ -27,6 +27,8 @@ const board = new URL(location.href).searchParams.get("b")!;
 /** From the snapshot: what the room is called and what we may do in it (ADR 0006). */
 let roomName = "";
 let role: Role | null = null;
+/** Owner or editor. False until the first snapshot. The server checks too: this only shapes the UI. */
+let canEdit = false;
 /** From the server (signin.ts): the same name, id and colour on every device. */
 const user: User = currentMe();
 
@@ -82,6 +84,7 @@ const conn = connect(
             case "snapshot":
                 roomName = msg.room.name;
                 role = msg.role;
+                setCanEdit(canWrite(role));
                 document.title = `${roomName} · Whiteboard`;
                 showInviteButton();
                 doc.load(msg.shapes, msg.acked);
@@ -90,7 +93,7 @@ const conn = connect(
                 doc.receive(msg.ops);
                 break;
             case "ack":
-                doc.ack(msg.batch);
+                doc.ack(msg.batch, msg.refused === true);
                 break;
             case "cursor":
                 cursors.set(msg.user.id, { user: msg.user, x: msg.x, y: msg.y, seen: Date.now() });
@@ -137,13 +140,17 @@ function sendCursor(p: Point) {
 
 // ---------------------------------------------------------------- input
 
-attachInput(canvas, {
-    get: () => camera,
-    set: (next) => {
-        camera = next;
-        invalidate();
+attachInput(
+    canvas,
+    {
+        get: () => camera,
+        set: (next) => {
+            camera = next;
+            invalidate();
+        },
     },
-});
+    () => !canEdit,
+);
 
 attachTools({
     canvas,
@@ -155,7 +162,22 @@ attachTools({
     invalidate,
     onPointer: sendCursor,
     onTextDone: () => setTool("select"),
+    canEdit: () => canEdit,
 });
+
+/** View only (slice 3): no toolbar, a "View only" label, left-drag pans, no selection. */
+function setCanEdit(next: boolean) {
+    canEdit = next;
+    $("#tools").hidden = !next;
+    $("#view-only").hidden = next;
+    if (next) delete canvas.dataset.viewOnly;
+    else canvas.dataset.viewOnly = "";
+    $("#help").textContent = next
+        ? "Space + drag or scroll to pan · Ctrl + scroll to zoom · Shift for squares"
+        : "Drag or scroll to pan · Ctrl + scroll to zoom";
+    if (!next) toolState.selection.clear();
+    invalidate();
+}
 
 // ---------------------------------------------------------------- toolbar
 
@@ -262,6 +284,9 @@ window.addEventListener("keydown", (e) => {
     if (target && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+
+    // A viewer has only Escape: no tools, undo, redo, select-all or delete.
+    if (!canEdit && e.key !== "Escape") return;
 
     if (mod && key === "z") {
         e.preventDefault();

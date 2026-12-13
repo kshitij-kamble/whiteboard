@@ -1,8 +1,17 @@
-// The owner's Invite panel (rooms slice 2). One editor link per room, shown once: the
-// server keeps only its hash, so a link can't be shown again later, only replaced.
-// Replacing it stops the old one; people who already joined with it stay members.
+// The owner's Invite panel (rooms slices 2 and 3). One link per role per room, shown
+// once: the server keeps only its hash, so a link can't be shown again later, only
+// replaced. Replacing it stops the old one; people who already joined with it stay
+// members. The two roles' links are independent: resetting one leaves the other.
 
-import { INVITE_TTL_MS, type CreateInviteRequest, type CreateInviteResponse, type InvitesResponse } from "../../shared/protocol.ts";
+import {
+    INVITE_TTL_MS, type CreateInviteRequest, type CreateInviteResponse, type InviteRole, type InvitesResponse,
+} from "../../shared/protocol.ts";
+
+/** What each role's link lets someone do, as the panel says it. */
+const CAN: Record<InviteRole, { title: string; does: string }> = {
+    editor: { title: "Can edit", does: "can draw" },
+    viewer: { title: "Can view", does: "can watch, but not change anything" },
+};
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const DAYS = Math.round(INVITE_TTL_MS / (24 * 3600_000));
@@ -34,81 +43,87 @@ export function attachInvitePanel(toggle: HTMLButtonElement, roomId: string): vo
     const show = (...kids: (Node | string)[]) =>
         panel.replaceChildren(el("h2", {}, "Invite people"), ...kids);
 
-    const failed = (retry: () => void) =>
-        show(el("p", {}, "Couldn't reach the server."), el("div", { className: "invite-actions" }, button("Retry", retry, true)));
-
     async function load() {
         show(el("p", { className: "invite-muted" }, "Loading…"));
         try {
             const res = await fetch(path, { credentials: "same-origin" });
             if (!res.ok) throw new Error(String(res.status));
-            const live = ((await res.json()) as InvitesResponse).invites.find((i) => i.role === "editor");
-            if (live) showActive(live.expires);
-            else showNone();
+            const { invites } = (await res.json()) as InvitesResponse;
+            show(...(["editor", "viewer"] as const).map((role) => section(role, invites.find((i) => i.role === role)?.expires)));
         } catch {
-            failed(() => void load());
+            show(el("p", {}, "Couldn't reach the server."), el("div", { className: "invite-actions" }, button("Retry", () => void load(), true)));
         }
     }
 
-    function showNone() {
-        show(
-            el("p", {}, `Anyone who signs in with this link can edit. It works for ${DAYS} days.`),
-            el("div", { className: "invite-actions" }, button("Create link", () => void create(), true)),
-        );
-    }
+    /** One role's link: none, just made, or active until a date. Its states replace only its own body. */
+    function section(role: InviteRole, liveUntil: number | undefined): HTMLElement {
+        const { title, does } = CAN[role];
+        const out = el("section", { className: "invite-section" });
+        const set = (...kids: (Node | string)[]) => out.replaceChildren(el("h3", {}, title), ...kids);
 
-    function showActive(expires: number) {
-        show(
-            el("p", {}, `A link is active until ${dateFmt.format(expires)}. For security it can't be shown again.`),
-            el("div", { className: "invite-actions" }, button("Reset link", confirmReset)),
-        );
-    }
-
-    function confirmReset() {
-        show(
-            el("p", {}, "Anyone who hasn't joined yet with the old link won't be able to. People who already joined keep access."),
-            el("div", { className: "invite-actions" },
-                button("Reset link", () => void create(), true),
-                button("Cancel", () => void load())),
-        );
-    }
-
-    async function create() {
-        show(el("p", { className: "invite-muted" }, "Making a link…"));
-        try {
-            const body: CreateInviteRequest = { role: "editor" };
-            const res = await fetch(path, {
-                method: "POST",
-                credentials: "same-origin",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify(body),
-            });
-            if (!res.ok) throw new Error(String(res.status));
-            showMade((await res.json()) as CreateInviteResponse);
-        } catch {
-            failed(() => void create());
-        }
-    }
-
-    function showMade(made: CreateInviteResponse) {
-        // The fragment never reaches a server: not ours, not a chat app's unfurler.
-        const url = `${location.origin}/#invite=${made.token}`;
-        const field = el("input", { type: "text", readOnly: true, value: url, className: "invite-url" });
-        field.setAttribute("aria-label", "Invite link");
-        field.addEventListener("focus", () => field.select());
-        const copy = button("Copy", () => {
-            field.select();
-            navigator.clipboard.writeText(url).then(
-                () => (copy.textContent = "Copied"),
-                () => (copy.textContent = "Press Ctrl+C"),
+        const showNone = () =>
+            set(
+                el("p", {}, `Anyone who signs in with this link ${does}. It works for ${DAYS} days.`),
+                el("div", { className: "invite-actions" }, button("Create link", () => void create(), true)),
             );
-        }, true);
-        show(
-            el("p", {}, `Anyone who signs in with this link can edit, until ${dateFmt.format(made.expires)}.`),
-            el("div", { className: "invite-copy" }, field, copy),
-            el("p", { className: "invite-muted" }, "Copy it now. For security, it won't be shown again."),
-        );
-        field.focus();
+
+        const showActive = (expires: number) =>
+            set(
+                el("p", {}, `A link is active until ${dateFmt.format(expires)}. For security it can't be shown again.`),
+                el("div", { className: "invite-actions" }, button("Reset link", confirmReset)),
+            );
+
+        const confirmReset = () =>
+            set(
+                el("p", {}, "Anyone who hasn't joined yet with the old link won't be able to. People who already joined keep access."),
+                el("div", { className: "invite-actions" },
+                    button("Reset link", () => void create(), true),
+                    button("Cancel", () => (liveUntil ? showActive(liveUntil) : showNone()))),
+            );
+
+        async function create() {
+            set(el("p", { className: "invite-muted" }, "Making a link…"));
+            try {
+                const req: CreateInviteRequest = { role };
+                const res = await fetch(path, {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify(req),
+                });
+                if (!res.ok) throw new Error(String(res.status));
+                const made = (await res.json()) as CreateInviteResponse;
+                liveUntil = made.expires;
+                showMade(made);
+            } catch {
+                set(el("p", {}, "Couldn't reach the server."), el("div", { className: "invite-actions" }, button("Retry", () => void create(), true)));
+            }
+        }
+
+        function showMade(made: CreateInviteResponse) {
+            // The fragment never reaches a server: not ours, not a chat app's unfurler.
+            const url = `${location.origin}/#invite=${made.token}`;
+            const field = el("input", { type: "text", readOnly: true, value: url, className: "invite-url" });
+            field.setAttribute("aria-label", `${title} link`);
+            field.addEventListener("focus", () => field.select());
+            const copy = button("Copy", () => {
+                field.select();
+                navigator.clipboard.writeText(url).then(
+                    () => (copy.textContent = "Copied"),
+                    () => (copy.textContent = "Press Ctrl+C"),
+                );
+            }, true);
+            set(
+                el("p", {}, `Anyone who signs in with this link ${does}, until ${dateFmt.format(made.expires)}.`),
+                el("div", { className: "invite-copy" }, field, copy),
+                el("p", { className: "invite-muted" }, "Copy it now. For security, it won't be shown again."),
+            );
+            field.focus();
+        }
+
+        if (liveUntil) showActive(liveUntil);
+        else showNone();
+        return out;
     }
 
     const open = () => {

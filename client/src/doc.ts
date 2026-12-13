@@ -36,8 +36,11 @@ export type Doc = {
     load(shapes: readonly Shape[], acked: number): void;
     /** Someone else's batch, in server order. */
     receive(ops: readonly Op[]): void;
-    /** Our oldest in-flight batch has been applied. */
-    ack(batch: number): void;
+    /**
+     * Our oldest in-flight batch has been applied. `refused`: it wasn't (we can't edit
+     * here), so it's dropped without applying, and undo history is cleared.
+     */
+    ack(batch: number, refused?: boolean): void;
     /** Send unsent operations as numbered batches. */
     flush(): void;
     /** Apply without recording: in-progress drags and strokes. */
@@ -140,14 +143,18 @@ export function createDoc(io: DocIO): Doc {
             }
             io.changed();
         },
-        ack(batch) {
+        ack(batch, refused = false) {
             const b = inflight[0];
             if (!b || b.batch !== batch) return; // a repeat ack after a resend
             inflight.shift();
             for (const op of b.ops) {
-                applyOp(confirmed, op, MAX_SHAPES_PER_BOARD);
+                // Refused: the server never applied it, so `confirmed` stays and the id is
+                // rebuilt without these ops, which is the rebase ADR 0006 asks for.
+                if (!refused) applyOp(confirmed, op, MAX_SHAPES_PER_BOARD);
                 rebuild(opId(op));
             }
+            // Undo steps would point at edits that never happened (only if the UI gate failed).
+            if (refused) undoStack.length = redoStack.length = 0;
             io.changed();
         },
         flush() {

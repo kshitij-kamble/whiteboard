@@ -182,7 +182,6 @@ describe.each([
         expect((await acceptWith({ cookie: b.cookie, body: JSON.stringify({ token: "x".repeat(2000) }) })).status).toBe(413);
         expect((await request(one.url, `/api/invites/accept?token=${token}`, { cookie: b.cookie })).status).toBe(405);
         expect((await accept(one.url, b.cookie, "made-up-token")).status).toBe(404);
-        expect((await makeLink(one.url, room.id, owner.cookie, "viewer")).status).toBe(400);
         expect((await makeLink(one.url, room.id, owner.cookie, "owner")).status).toBe(400);
         expect((await request(one.url, invitesPath(room.id), { method: "POST", cookie: owner.cookie, origin: "https://evil.example", body: '{"role":"editor"}' })).status).toBe(403);
         expect(await list(one.url, b.cookie)).toEqual([]); // none of that made b a member

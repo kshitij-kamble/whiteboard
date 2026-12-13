@@ -2,6 +2,9 @@
 
 Newest first. One line per event. Not for commits — see `git log`.
 
+- 2026-12-14 — Arc rooms-and-invites: slice 3 (view-only) implemented; 171 tests pass, mutation check and a three-browser check pass locally; real-account and production checks remain
+- 2026-12-14 — Arc rooms-and-invites: slice 3 aligned, green light after patches P12–P15 (viewers pan with a left-drag)
+- 2026-12-14 — Arc rooms-and-invites: slice 3 (view-only) prep written; branch kshitij/feat/rooms-viewers
 - 2026-12-12 — Arc rooms-and-invites: slice 2 implemented; 152 tests pass, browser check passes locally; checks with real GitHub accounts and the preview deploy remain
 - 2026-12-12 — Arc rooms-and-invites: slice 2 aligned, green light after patches P7–P11 (#25 extended to invite-link creation)
 - 2026-12-12 — Arc rooms-and-invites: slice 2 (invite an editor) prep written; branch kshitij/feat/rooms-invite

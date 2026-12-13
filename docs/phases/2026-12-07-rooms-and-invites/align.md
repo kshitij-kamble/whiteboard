@@ -171,3 +171,99 @@ the fragment. It costs a minute and pins the reason for the `POST`, so keep it.
 
 All five are small, and none changes a contract.
 **Green light** once P7–P11 are in prep.
+
+## Slice 3: view-only
+
+_Aligned 2026-12-14, against prep "Slice 3", ADR 0004 and ADR 0006, and the
+code it changes (`api/ws.ts`, `client/src/doc.ts`, `client/src/main.ts`)._
+
+### Does every "how" from brainstorm have a home?
+
+| Brainstorm / ADR 0006 | Home in prep (slice 3) | |
+|---|---|---|
+| Writes are checked inside the apply step, both stores | §1, tests 4, 8, 9 | ✓ |
+| The rule exists in three places (join, `APPLY_LUA`, memory twin), not four | §1 "Node doesn't check `client.role`" | ✓ |
+| A refused batch is rebased away on the client | §1 `refused` flag, `doc.ack(batch, true)`, tests 10, 11 | ✓ (needs a flag on `ack`, R4: see A15) |
+| Roles never lower on accept | §2, test 7 | ✓ (already in `ACCEPT_LUA`) |
+| The snapshot tells the client its role | §3, §4 `canEdit` | ✓ (already sent) |
+
+### Does every acceptance criterion have a home?
+
+| AC | Home |
+|---|---|
+| 2 (view-only): the owner invites someone with view-only access | §2 route, §4 Invite panel, tests 1, 2, 7 |
+| 4: a viewer sees every change live; tools disabled; the server rejects their ops | live: test 3, by hand 2. Tools: §4 toolbar, `tools.ts`, keyboard, by hand 3. Server: §1, tests 4–6, 8, 9, by hand 4 |
+| 8 (viewer half): a viewer has nothing to undo | §4 keyboard gate, §6, test 11 |
+
+AC 4 says "disabled"; prep hides them. Hidden meets it and leaves less to
+misread. **Definition of done:** "a view-only member's ops are refused, on
+both stores" is test 4 under `describe.each`. The viewer half of the
+two-browser check is by hand 1–5.
+
+### Boundaries that will bite
+
+- **A15. R4 against ADR 0004 ("exactly once").** Holds. A refused batch is
+  never recorded, so the snapshot's `acked` never covers it. The client has
+  already dropped it on the refused ack, so it isn't resent. If that ack was
+  lost to a reconnect, the resend is refused again (test 5). The duplicate
+  check staying first keeps "applied once, applied for good". ✓, no patch.
+- **A16. Why the refusal goes through `PUBLISH` and not straight back to
+  the socket.** Tempting: return `-1` and have Node send the refused ack
+  directly, with no fan-out to every instance (R5). It breaks ordering. The
+  acks for the sender's earlier batches arrive through pub/sub, so a direct
+  refused ack for batch N can overtake the plain ack for N−1. `doc.ack` then
+  sees `inflight[0]` is N−1, ignores the refusal, and batch N sits in
+  `inflight` until a reload. A viewer has no earlier applied batches, but a
+  removed editor (slice 4) does. → **patch P12** (write it down next to the
+  script).
+- **A17. The memory stores are built in the wrong order for `canWrite`.**
+  `memoryStore(events)` is created first, and `memoryRoomStore` takes
+  `m.has` from it, so `memoryStore` can't be handed the room store. Also
+  `roomStore` is typed `RoomStore`, which won't have `roleOf`. → **patch P13.**
+- **A18. Test 8 has no handle on the memory store.** "Membership deleted
+  directly in the store" is an `HDEL` in Redis, but the memory members map
+  isn't reachable from a test, and `removeMember` is slice 4. → **patch P14.**
+- **A19. What a viewer's left-drag does.** With the tools gone,
+  `tools.ts` returns on `pointerdown` and a left-drag does nothing. Panning
+  is space-drag, middle-drag or the wheel, which a viewer won't guess, and
+  looking around is all a viewer does. → **patch P15.**
+- **A20. Every way to edit, checked:** pointer (`tools.ts` `onPointerDown`),
+  double-click into text (`onDoubleClick`, the only caller of `editText`),
+  shortcuts (`main.ts` keydown: undo, redo, Ctrl+A, Delete, tool keys). No
+  paste and no drop exist. The prep gates cover all of them. `wb.doc` is on
+  `window` in production too, so by hand 4 works on both.
+- **A21. Concurrency and the rest.** Messages from one socket are handled
+  in order (the `queue` in `ws.ts`), so a viewer's batches are refused in
+  order. An upgrade mid-socket (R6): writes allowed at once, the toolbar
+  after a reload. Accepted. **Reconnect:** `access()` runs again and sends
+  the role again. **Large boards:** a refused batch costs one `HGET` before
+  any op is read. **Undo across users:** unchanged.
+
+### Is there anything prep can't justify?
+
+The `Applied.refused` field could look like overhead for something only a
+viewer who gets past the UI sees. A16 is why it's there. Clearing the undo
+stacks on a refusal (test 11) only matters if the UI gate fails, but it's
+two lines and keeps undo from pointing at shapes that never existed. Keep
+both. R5 (refused batches cost a script run each) is accepted and belongs
+to #25.
+
+### Prep patches
+
+- **P12.** §1: a comment on the refused branch of `APPLY_LUA` (and the memory
+  twin) saying the refusal is published, not sent directly, so it stays in
+  order with the sender's earlier acks (A16).
+- **P13.** §1 Memory: keep the memory room store in its own variable
+  (`memRooms`), and pass `memoryStore` a closure,
+  `(b, u) => canWrite(memRooms.roleOf(b, u))`, that reads it when called.
+  The rule itself is one shared helper, `canWrite(role) = role === "owner"
+  || role === "editor"`, used by the memory store and by `canEdit` on the
+  client, so the client copy can't drift (Lua keeps its own copy).
+- **P14.** §5 test 8: Redis only in this slice (`HDEL wb:members:<board>
+  <uid>`). Slice 4 runs it on both stores through `removeMember`.
+- **P15.** §4: with `canEdit` false, a left-drag on the canvas pans
+  (`input.ts`), and the cursor is the grab hand. One more by-hand step:
+  C drags to pan.
+
+All four are small, and none changes a contract.
+**Green light** once P12–P15 are in prep.

@@ -182,3 +182,43 @@ describe("doc, two clients through one order", () => {
         for (const shape of [a.doc.get("r"), b.doc.get("r"), w.board.get("r")]) expect(shape).toMatchObject({ x: 40, y: 7 });
     });
 });
+
+// Rooms slice 3: a batch the server refused (we can't edit here) is dropped, not applied.
+describe("a refused ack", () => {
+    /** A doc on its own: sent batches are collected, nothing answers unless the test does. */
+    const solo = () => {
+        const sent: number[] = [];
+        const doc = createDoc({ send: (batch) => void sent.push(batch), changed() {}, unsent() {} });
+        return { doc, sent };
+    };
+
+    test("10. drops the in-flight batch without applying it; confirmed shapes stay", () => {
+        const { doc, sent } = solo();
+        doc.load([s("kept", { x: 5 })], 0);
+        doc.commit([s("new"), s("kept", { x: 99 })], []);
+        doc.flush();
+        expect(doc.ordered().map((x) => x.id).sort()).toEqual(["kept", "new"]);
+        doc.ack(sent[0]!, true);
+        expect(doc.get("new")).toBeUndefined();
+        expect(doc.get("kept")).toEqual(s("kept", { x: 5 }));
+        doc.ack(sent[0]!, false); // a late plain ack for the same batch changes nothing
+        expect(doc.get("new")).toBeUndefined();
+    });
+
+    test("11. clears undo and redo", () => {
+        const { doc, sent } = solo();
+        doc.load([], 0);
+        doc.commit([s("a")], []);
+        doc.flush();
+        doc.ack(sent[0]!, false);
+        doc.commit([s("b")], []);
+        doc.undo();
+        doc.commit([s("c")], []);
+        doc.flush();
+        expect(doc.canUndo()).toBe(true);
+        doc.ack(sent[1]!, true);
+        expect(doc.canUndo()).toBe(false);
+        expect(doc.canRedo()).toBe(false);
+        expect(doc.get("a")).toEqual(s("a"));
+    });
+});
